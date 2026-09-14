@@ -7,6 +7,7 @@ import {
   Wand2,
   Film,
   Share2,
+  Users,
   Settings,
   HardDrive,
   LogOut,
@@ -42,6 +43,11 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       label: "Shared Hub",
       href: "/shared",
       icon: Share2,
+    },
+    {
+      label: "Friends",
+      href: "/friends",
+      icon: Users,
     },
     {
       label: "Settings",
@@ -102,7 +108,10 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           </div>
 
           {navItems.map((item) => {
-            const isActive = pathname === item.href || (item.href === "/studio" && pathname === "/");
+            const isActive =
+              pathname === item.href ||
+              (item.href === "/studio" && pathname === "/") ||
+              (item.href === "/friends" && pathname?.startsWith("/user/"));
             const Icon = item.icon;
 
             return (

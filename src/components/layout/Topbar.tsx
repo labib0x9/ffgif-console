@@ -8,6 +8,7 @@ import {
   Plus,
   HardDrive,
   Film,
+  Users,
   Settings,
   LogOut,
   ChevronDown,
@@ -29,18 +30,25 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const getPageTitle = () => {
-    switch (pathname) {
-      case "/studio":
-        return { title: "Video Studio", subtitle: "Trim & convert videos into high-FPS GIFs" };
-      case "/library":
-        return { title: "GIF Library", subtitle: "Manage, filter, and share your generated GIFs" };
-      case "/shared":
-        return { title: "Shared Hub", subtitle: "View and manage user-to-user shared GIFs" };
-      case "/settings":
-        return { title: "Account & Settings", subtitle: "Profile, password, quotas & preferences" };
-      default:
-        return { title: "Dashboard", subtitle: "FFgif Media Management" };
+    if (pathname === "/studio") {
+      return { title: "Video Studio", subtitle: "Trim & convert videos into high-FPS GIFs" };
     }
+    if (pathname === "/library") {
+      return { title: "GIF Library", subtitle: "Manage, filter, and share your generated GIFs" };
+    }
+    if (pathname === "/shared") {
+      return { title: "Shared Hub", subtitle: "View and manage user-to-user shared GIFs" };
+    }
+    if (pathname === "/friends") {
+      return { title: "Friends & Social", subtitle: "Manage connections, review requests, and browse friend showcases" };
+    }
+    if (pathname?.startsWith("/user/")) {
+      return { title: "Creator Profile", subtitle: "View user showcase and public GIF animations" };
+    }
+    if (pathname === "/settings") {
+      return { title: "Account & Settings", subtitle: "Profile, password, quotas & preferences" };
+    }
+    return { title: "Dashboard", subtitle: "FFgif Media Management" };
   };
 
   const { title, subtitle } = getPageTitle();
@@ -151,6 +159,15 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
               >
                 <Film className="w-4 h-4 text-cyan-400" />
                 <span>My GIF Library</span>
+              </Link>
+
+              <Link
+                href="/friends"
+                onClick={() => setDropdownOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+              >
+                <Users className="w-4 h-4 text-emerald-400" />
+                <span>Friends & Social</span>
               </Link>
 
               <Link

@@ -95,26 +95,27 @@ export function SharedGifTokenClient({ initialToken }: { initialToken?: string }
   };
 
   const handleDownload = async () => {
-    if (!gif) return;
+    if (!gif || !token) return;
     setIsDownloading(true);
     try {
-      const targetUrl = gif.url || gif.thumbnail_url;
-      if (!targetUrl) {
-        toastError("Download Failed", "No direct GIF link available.");
+      let downloadUrl = "";
+      try {
+        downloadUrl = await api.getPublicShareDownload(token);
+      } catch {
+        downloadUrl = gif.url || gif.thumbnail_url || "";
+      }
+
+      if (!downloadUrl) {
+        toastError("Download Failed", "No direct GIF download link available.");
         return;
       }
 
-      const response = await fetch(targetUrl);
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-
       const a = document.createElement("a");
-      a.href = blobUrl;
+      a.href = downloadUrl;
       a.download = `${gif.name || "shared-animation"}.gif`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      window.URL.revokeObjectURL(blobUrl);
 
       toastSuccess("Download Started", "Your shared GIF is downloading.");
     } catch {

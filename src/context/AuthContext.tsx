@@ -34,7 +34,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async (): Promise<User | null> => {
     try {
-      const profile = await api.getProfile();
+      const res = await api.getProfile();
+      const profile = res && "profile" in res ? res.profile : (res as unknown as User);
       setUser(profile);
       return profile;
     } catch {
@@ -75,7 +76,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthToken(newToken);
       setTokenState(newToken);
       try {
-        const [profile, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
+        const [profileRes, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
+        const profile = profileRes && "profile" in profileRes ? profileRes.profile : (profileRes as unknown as User);
         setUser(profile);
         setQuota(quotaData);
       } catch (err: any) {
@@ -97,7 +99,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthToken(savedToken);
         setTokenState(savedToken);
         try {
-          const [profile, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
+          const [profileRes, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
+          const profile = profileRes && "profile" in profileRes ? profileRes.profile : (profileRes as unknown as User);
           setUser(profile);
           setQuota(quotaData);
         } catch {

@@ -36,6 +36,7 @@ export function ConvertingModal({
           step: 2,
         };
       case "completed":
+      case "done":
         return {
           title: "Conversion Completed!",
           description: "Finalizing GIF output and indexing in your library...",
@@ -51,6 +52,7 @@ export function ConvertingModal({
   };
 
   const { title, description, step } = getStatusDetails();
+  const isFinished = status === "completed" || status === "done";
 
   return (
     <Modal isOpen={isOpen} onClose={onCancel} maxWidth="md" showCloseButton={false}>
@@ -59,7 +61,7 @@ export function ConvertingModal({
         <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
           <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-400 animate-spin-slow opacity-60 blur-md" />
           <div className="relative w-20 h-20 rounded-full bg-surface-200 border border-white/10 flex items-center justify-center shadow-2xl">
-            {status === "completed" ? (
+            {isFinished ? (
               <CheckCircle2 className="w-10 h-10 text-emerald-400 animate-in zoom-in" />
             ) : (
               <Flame className="w-10 h-10 text-indigo-400 animate-pulse" />
@@ -106,14 +108,14 @@ export function ConvertingModal({
         <div className="max-w-sm mx-auto pt-2">
           <ProgressBar
             progress={progress || (status === "queued" ? 25 : status === "processing" || status === "converting" ? 75 : 100)}
-            isIndeterminate={status !== "completed"}
+            isIndeterminate={!isFinished}
             color="indigo"
             showPercent={false}
           />
         </div>
 
         {/* Cancel Button */}
-        {status !== "completed" && (
+        {!isFinished && (
           <div className="pt-2">
             <Button
               variant="outline"

@@ -93,8 +93,8 @@ export default function StudioPage() {
         },
       });
 
-      if (result.status === "completed") {
-        setConversionStatus("completed");
+      if (result.status === "completed" || result.status === "done") {
+        setConversionStatus("done");
         setConversionProgress(100);
 
         const gifKey = result.gif_id || job.job_id;

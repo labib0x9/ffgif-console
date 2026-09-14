@@ -1,54 +1,54 @@
 import type {
-  User,
+  UserProfile,
   UserQuota,
-  LoginPayload,
-  LoginResponse,
-  SignupPayload,
-  ChangePasswordPayload,
-  ResetPasswordPayload,
-  UploadPresignedResponse,
+  AuthLoginResponse,
+  AuthSignupRequest,
+  PresignedUploadResponse,
   UploadStatusResponse,
-  StreamResponse,
-  LastUploadMetadata,
-  ConvertPayload,
-  ConvertJobResponse,
-  ConvertStatusResponse,
-  ConversionStatus,
+  ConversionJobRequest,
+  ConversionJobResponse,
+  ConversionJobStatus,
   GifItem,
-  GifThumbnailResponse,
   GifListResponse,
-  DownloadResponse,
-  SharedGifItem,
-  SharePayload,
-  CreateShareByTokenRequest,
-  CreateShareByTokenResponse,
-  SharedGifTokenResponse,
+  GifUpdateRequest,
+  AccountShareRequest,
+  TokenShareRequest,
+  TokenShareResponse,
+  PublicShareDetails,
+  SharedGifRecord,
+  FriendRequest,
+  Friendship,
+  FriendUser,
   ApiError,
   RateLimitInfo,
+  ChangePasswordPayload,
+  ResetPasswordPayload,
+  LastUploadMetadata,
+  ConvertPayload,
 } from "@/types";
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
 
 export const BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL !== undefined
-    ? process.env.NEXT_PUBLIC_API_BASE_URL
-    : process.env.NODE_ENV === "development"
-      ? "http://127.0.0.1:8080"
-      : "";
+  process.env.NEXT_PUBLIC_API_URL !== undefined
+    ? process.env.NEXT_PUBLIC_API_URL
+    : process.env.NEXT_PUBLIC_API_BASE_URL !== undefined
+      ? process.env.NEXT_PUBLIC_API_BASE_URL
+      : process.env.NODE_ENV === "development"
+        ? "http://127.0.0.1:8080"
+        : "";
 
-let authToken: string | null = null;
+let globalAuthToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
-  authToken = token;
+  globalAuthToken = token;
+  api.setToken(token);
 }
 
 export function getAuthToken(): string | null {
-  return authToken;
+  return globalAuthToken;
 }
 
-/**
- * Generate a unique Request ID (UUID v4) for distributed tracing.
- */
 function generateRequestId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -56,302 +56,385 @@ function generateRequestId(): string {
   return "req-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 9);
 }
 
-export interface RequestOptions {
-  method?: string;
-  body?: unknown;
-  headers?: Record<string, string>;
-  ifMatch?: string;
+export interface RequestOptions extends RequestInit {
   authed?: boolean;
-  raw?: boolean;
+  ifMatch?: string;
   skipUnauthorizedEvent?: boolean;
 }
 
-export async function request<T = unknown>(
-  path: string,
-  {
-    method = "GET",
-    body,
-    headers: customHeaders = {},
-    ifMatch,
-    authed = true,
-    raw = false,
-    skipUnauthorizedEvent = false,
-  }: RequestOptions = {}
-): Promise<T> {
-  const headers: Record<string, string> = { ...customHeaders };
+export class ApiClient {
+  private token: string | null = null;
 
-  // Set X-Request-Id header for end-to-end tracing if not provided
-  if (!headers["X-Request-Id"]) {
-    headers["X-Request-Id"] = generateRequestId();
+  setToken(token: string | null) {
+    this.token = token;
+    globalAuthToken = token;
   }
 
-  // Set Content-Type for JSON payloads
-  if (body !== undefined && !raw && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
+  getToken(): string | null {
+    return this.token;
   }
 
-  // Set Authorization Bearer header
-  if (authed && authToken) {
-    headers["Authorization"] = `Bearer ${authToken}`;
-  }
+  async request<T>(
+    endpoint: string,
+    options: RequestOptions = {}
+  ): Promise<{ data: T; headers: Headers; status: number }> {
+    const headers = new Headers(options.headers || {});
 
-  // Set If-Match header for Optimistic Concurrency Control (OCC)
-  if (ifMatch) {
-    headers["If-Match"] = ifMatch.replace(/^"|"$/g, "");
-  }
+    // Trace ID
+    if (!headers.has("X-Request-Id")) {
+      headers.set("X-Request-Id", generateRequestId());
+    }
 
-  const requestUrl =
-    path.startsWith("http://") || path.startsWith("https://")
-      ? path
-      : `${BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+    // Auth Bearer
+    const activeToken = this.token || globalAuthToken;
+    if (options.authed !== false && activeToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${activeToken}`);
+    }
 
-  let res: Response;
-  try {
-    res = await fetch(requestUrl, {
-      method,
-      headers,
-      body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
-    });
-  } catch {
-    const error: ApiError = {
-      status: 0,
-      code: 0,
-      message: "Unable to connect to FFgif server. Please check your network or backend status.",
-      error: "Unable to connect to FFgif server. Please check your network or backend status.",
-    };
-    throw error;
-  }
+    // If-Match for Optimistic Concurrency Control (OCC)
+    if (options.ifMatch && !headers.has("If-Match")) {
+      headers.set("If-Match", options.ifMatch.replace(/^"|"$/g, ""));
+    }
 
-  // Parse Rate Limiting Headers
-  const rateLimitInfo: RateLimitInfo = {
-    limit: res.headers.get("X-RateLimit-Limit"),
-    remaining: res.headers.get("X-RateLimit-Remaining"),
-    reset: res.headers.get("X-RateLimit-Reset"),
-    retryAfter: res.headers.get("Retry-After"),
-  };
+    // Content-Type
+    if (
+      options.body !== undefined &&
+      !(options.body instanceof FormData) &&
+      !(options.body instanceof Blob) &&
+      !headers.has("Content-Type")
+    ) {
+      headers.set("Content-Type", "application/json");
+    }
 
-  // Capture ETag header if returned (unquoted)
-  const rawEtag = res.headers.get("ETag");
-  const etag = rawEtag ? rawEtag.replace(/^"|"$/g, "") : undefined;
+    const requestUrl =
+      endpoint.startsWith("http://") || endpoint.startsWith("https://")
+        ? endpoint
+        : `${BASE_URL}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`;
 
-  // Capture Location header if returned (e.g., /jobs/{jobId}/status or /users/{userId})
-  const locationHeader = res.headers.get("Location") || undefined;
-
-  const text = await res.text();
-  let parsed: any = null;
-  if (text) {
+    let res: Response;
     try {
-      parsed = JSON.parse(text);
+      res = await fetch(requestUrl, {
+        ...options,
+        headers,
+      });
     } catch {
-      parsed = text;
+      const netErr: ApiError = {
+        error: "Unable to connect to FFgif server. Please check your network or backend status.",
+        message: "Unable to connect to FFgif server. Please check your network or backend status.",
+        status: 0,
+        code: 0,
+        error_code: "INTERNAL_ERROR",
+      };
+      throw netErr;
     }
-  }
 
-  // Handle 429 Too Many Requests
-  if (res.status === 429) {
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("ffgif:ratelimit", {
-          detail: rateLimitInfo,
-        })
-      );
-    }
-    const message =
-      parsed && typeof parsed === "object" && (parsed.message || parsed.error)
-        ? parsed.message || parsed.error
-        : "Too many requests. Rate limit reached. Please wait a moment.";
-
-    const error: ApiError = {
-      error_code: "RATE_LIMITED",
-      message,
-      status: 429,
-      code: 429,
-      error: message,
+    // Rate Limiting header capture
+    const rateLimitInfo: RateLimitInfo = {
+      limit: res.headers.get("X-RateLimit-Limit"),
+      remaining: res.headers.get("X-RateLimit-Remaining"),
+      reset: res.headers.get("X-RateLimit-Reset"),
+      retryAfter: res.headers.get("Retry-After"),
     };
-    throw error;
-  }
 
-  // Handle Non-OK responses (4xx, 5xx) with standardized error envelope: { error_code, message, status }
-  if (!res.ok) {
-    if (res.status === 401 && authed && !skipUnauthorizedEvent && typeof window !== "undefined") {
+    if (res.status === 429) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("ffgif:ratelimit", {
+            detail: rateLimitInfo,
+          })
+        );
+      }
+      const retryAfter = res.headers.get("Retry-After");
+      const waitMsg = retryAfter ? ` Retry in ${retryAfter} seconds.` : "";
+      const err: ApiError = {
+        error: `Too many requests. Rate limit reached.${waitMsg}`,
+        message: `Too many requests. Rate limit reached.${waitMsg}`,
+        status: 429,
+        code: 429,
+        error_code: "RATE_LIMITED",
+        headers: res.headers,
+      };
+      throw err;
+    }
+
+    // Unauthorized 401 dispatch
+    if (res.status === 401 && !options.skipUnauthorizedEvent && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("ffgif:unauthorized"));
     }
 
-    if (parsed && typeof parsed === "object") {
-      const errorCode = parsed.error_code || (typeof parsed.code === "string" ? parsed.code : undefined);
-      const message =
-        parsed.message ||
-        parsed.error ||
-        (res.status === 412
+    if (!res.ok) {
+      let parsedErr: any = null;
+      try {
+        const text = await res.text();
+        parsedErr = text ? JSON.parse(text) : {};
+      } catch {
+        parsedErr = { error: res.statusText };
+      }
+
+      const defaultMsg =
+        res.status === 412
           ? "Precondition Failed: Resource was updated elsewhere. Please refresh."
           : res.status === 422
             ? "Validation Failed: Please verify your form inputs."
-            : "An unexpected server error occurred.");
+            : res.statusText || "An unexpected server error occurred.";
 
-      const status = parsed.status ?? (typeof parsed.code === "number" ? parsed.code : res.status);
+      const errorMessage =
+        parsedErr?.error || parsedErr?.message || defaultMsg;
+      const errorCode =
+        parsedErr?.error_code ||
+        (res.status === 412
+          ? "PRECONDITION_FAILED"
+          : res.status === 422
+            ? "VALIDATION_FAILED"
+            : undefined);
 
-      const error: ApiError = {
+      const err: ApiError = {
+        ...parsedErr,
+        error: errorMessage,
+        message: errorMessage,
         error_code: errorCode,
-        message,
-        status,
-        code: status,
-        error: message,
-        detail: parsed.detail || parsed,
+        status: res.status,
+        code: res.status,
+        headers: res.headers,
       };
-      throw error;
+      throw err;
     }
 
-    const defaultMsg =
-      res.status === 412
-        ? "Precondition Failed: Resource was updated elsewhere. Please refresh."
-        : res.status === 422
-          ? "Validation Failed: Please verify your input."
-          : typeof parsed === "string" && parsed
-            ? parsed
-            : "An unexpected server error occurred.";
+    // 204 No Content
+    if (res.status === 204) {
+      return { data: null as unknown as T, headers: res.headers, status: res.status };
+    }
 
-    const error: ApiError = {
-      error_code: res.status === 412 ? "PRECONDITION_FAILED" : res.status === 422 ? "VALIDATION_FAILED" : undefined,
-      message: defaultMsg,
-      status: res.status,
-      code: res.status,
-      error: defaultMsg,
-    };
-    throw error;
+    // Parse JSON
+    let data: T;
+    try {
+      const text = await res.text();
+      if (!text) {
+        data = {} as T;
+      } else {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = text as unknown as T;
+        }
+      }
+    } catch {
+      data = {} as T;
+    }
+
+    // Attach ETag to object data if present
+    const etagHeader = res.headers.get("ETag");
+    if (etagHeader && data && typeof data === "object" && !("etag" in data)) {
+      (data as any).etag = etagHeader.replace(/^"|"$/g, "");
+    }
+
+    // Attach Location to object data if present
+    const locationHeader = res.headers.get("Location");
+    if (locationHeader && data && typeof data === "object" && !("location" in data)) {
+      (data as any).location = locationHeader;
+    }
+
+    return { data, headers: res.headers, status: res.status };
   }
 
-  // If response is an object, attach ETag if present
-  if (parsed && typeof parsed === "object") {
-    if (etag && !parsed.etag) {
-      parsed.etag = etag;
-    }
-    if (locationHeader && !parsed.location) {
-      parsed.location = locationHeader;
-    }
-  }
-
-  return parsed as T;
-}
-
-export const api = {
-  // ---- Authentication ----
-  async signup(payload: SignupPayload): Promise<string> {
-    return request<string>("/auth/signup", {
+  // ==========================================
+  // Auth Endpoints
+  // ==========================================
+  async signup(data: AuthSignupRequest): Promise<string> {
+    const res = await this.request<string>("/auth/signup", {
       method: "POST",
-      body: payload,
+      body: JSON.stringify(data),
       authed: false,
     });
-  },
+    return res.data;
+  }
 
-  async verify(token: string): Promise<string> {
-    return request<string>(`/auth/verify?token=${encodeURIComponent(token)}`, {
+  async verifyEmail(token: string): Promise<void> {
+    await this.request<void>(`/auth/verify?token=${encodeURIComponent(token)}`, {
       method: "GET",
       authed: false,
     });
-  },
+  }
 
+  // Alias for backward compatibility
+  async verify(token: string): Promise<string> {
+    await this.verifyEmail(token);
+    return "ok";
+  }
+
+  async resendVerification(email: string): Promise<void> {
+    await this.request<void>("/auth/verify/resend", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+      authed: false,
+    });
+  }
+
+  // Alias for backward compatibility
   async resendVerify(email: string): Promise<string> {
-    return request<string>("/auth/verify/resend", {
-      method: "POST",
-      body: { email },
-      authed: false,
-    });
-  },
+    await this.resendVerification(email);
+    return "ok";
+  }
 
-  async login(payload: LoginPayload): Promise<LoginResponse> {
-    return request<LoginResponse>("/auth/login", {
-      method: "POST",
-      body: payload,
-      authed: false,
-    });
-  },
+  async login(
+    emailOrPayload: string | { email: string; password: string },
+    pass?: string
+  ): Promise<AuthLoginResponse> {
+    const payload =
+      typeof emailOrPayload === "object"
+        ? emailOrPayload
+        : { email: emailOrPayload, password: pass || "" };
 
-  async forgotPassword(email: string): Promise<string> {
-    return request<string>("/auth/forgot-password", {
+    const res = await this.request<AuthLoginResponse>("/auth/login", {
       method: "POST",
-      body: { email },
+      body: JSON.stringify(payload),
       authed: false,
     });
-  },
+    if (res.data?.token) {
+      this.setToken(res.data.token);
+    }
+    return res.data;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.request<void>("/auth/logout", {
+        method: "POST",
+        authed: true,
+      });
+    } finally {
+      this.setToken(null);
+    }
+  }
+
+  async forgotPassword(email: string): Promise<void> {
+    await this.request<void>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+      authed: false,
+    });
+  }
 
   async validateResetToken(token: string): Promise<{ token: string }> {
-    return request<{ token: string }>(`/auth/reset?token=${encodeURIComponent(token)}`, {
-      method: "GET",
+    const res = await this.request<{ token: string }>(
+      `/auth/reset?token=${encodeURIComponent(token)}`,
+      {
+        method: "GET",
+        authed: false,
+      }
+    );
+    return res.data;
+  }
+
+  async resetPassword(
+    tokenOrPayload: string | ResetPasswordPayload,
+    password?: string,
+    confirmPassword?: string
+  ): Promise<void> {
+    const payload =
+      typeof tokenOrPayload === "object"
+        ? tokenOrPayload
+        : {
+            token: tokenOrPayload,
+            password: password || "",
+            confirm_password: confirmPassword || "",
+          };
+
+    await this.request<void>("/auth/reset", {
+      method: "POST",
+      body: JSON.stringify({
+        token: payload.token,
+        password: payload.password,
+        confirm_password: payload.confirm_password,
+      }),
       authed: false,
     });
-  },
+  }
 
-  async resetPassword(payload: ResetPasswordPayload): Promise<string> {
-    return request<string>("/auth/reset", {
-      method: "POST",
-      body: payload,
-      authed: false,
-    });
-  },
+  // ==========================================
+  // User & Quota Endpoints
+  // ==========================================
+  async getProfile(): Promise<{ profile: UserProfile; etag: string }> {
+    const res = await this.request<UserProfile>("/users/profile/me");
+    const etag = res.headers.get("ETag") || res.data?.updated_at || "";
+    return { profile: res.data, etag };
+  }
 
-  /**
-   * POST /auth/logout with Bearer token
-   */
-  async logout(): Promise<string> {
-    return request<string>("/auth/logout", {
-      method: "POST",
-      authed: true,
-    });
-  },
-
-  // ---- User Profile & Quotas ----
-  async getProfile(): Promise<User> {
-    return request<User>("/users/profile/me");
-  },
-
-  /**
-   * PATCH /users/profile/me with optimistic locking (If-Match: <updated_at>) and partial fields
-   */
   async updateProfile(
-    payload: Partial<Pick<User, "username" | "fullname" | "email" | "avatar_url">>,
-    ifMatch?: string
-  ): Promise<User> {
-    return request<User>("/users/profile/me", {
+    data: { fullname?: string; profile_pic?: string; username?: string; avatar_url?: string },
+    etag?: string
+  ): Promise<UserProfile> {
+    const headers: Record<string, string> = {};
+    if (etag) {
+      headers["If-Match"] = etag.replace(/^"|"$/g, "");
+    }
+    const res = await this.request<UserProfile>("/users/profile/me", {
       method: "PATCH",
-      body: payload,
-      ifMatch,
+      headers,
+      ifMatch: etag,
+      body: JSON.stringify(data),
     });
-  },
+    return res.data;
+  }
+
+  async getUserProfile(userId: string): Promise<UserProfile> {
+    const res = await this.request<UserProfile>(`/users/${encodeURIComponent(userId)}/profile`);
+    return res.data;
+  }
 
   async getQuota(): Promise<UserQuota> {
-    return request<UserQuota>("/users/me/quota");
-  },
+    const res = await this.request<UserQuota>("/users/me/quota");
+    return res.data;
+  }
 
-  async changePassword(payload: ChangePasswordPayload): Promise<string> {
-    return request<string>("/users/change-password", {
+  async changePassword(
+    currentOrPayload: string | ChangePasswordPayload,
+    newPassword?: string,
+    confirmPassword?: string
+  ): Promise<void> {
+    const payload =
+      typeof currentOrPayload === "object"
+        ? currentOrPayload
+        : {
+            current_password: currentOrPayload,
+            password: newPassword || "",
+            confirm_password: confirmPassword || "",
+          };
+
+    await this.request<void>("/users/change-password", {
       method: "PATCH",
-      body: payload,
+      body: JSON.stringify(payload),
       skipUnauthorizedEvent: true,
     });
-  },
+  }
 
-  async deleteAccount(password: string): Promise<string> {
-    return request<string>("/users/me", {
+  async deleteAccount(password: string): Promise<void> {
+    await this.request<void>("/users/me", {
       method: "DELETE",
-      body: { password },
+      body: JSON.stringify({ password }),
     });
-  },
+  }
 
-  // ---- Video Upload & Preprocessing ----
-  async createUpload(filename: string): Promise<UploadPresignedResponse> {
-    return request<UploadPresignedResponse>("/uploads", {
+  // ==========================================
+  // Uploads & Conversion Jobs
+  // ==========================================
+  async requestUploadSlot(filename: string): Promise<PresignedUploadResponse> {
+    const res = await this.request<PresignedUploadResponse>("/uploads", {
       method: "POST",
-      body: { filename },
+      body: JSON.stringify({ filename }),
     });
-  },
+    return res.data;
+  }
 
-  /**
-   * Direct-to-MinIO upload via presigned PUT URL with upload progress reporting.
-   */
-  async uploadToPresignedUrl(
+  // Alias for backward compatibility
+  async createUpload(filename: string): Promise<PresignedUploadResponse> {
+    return this.requestUploadSlot(filename);
+  }
+
+  async directUploadToMinIO(
     uploadUrl: string,
-    file: File,
-    onProgress?: (progressPercent: number) => void
+    file: File | Blob,
+    onProgress?: (percent: number) => void
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -374,8 +457,8 @@ export const api = {
           reject({
             status: xhr.status,
             code: xhr.status,
-            message: `Direct storage upload failed with status ${xhr.status}`,
-            error: `Direct storage upload failed with status ${xhr.status}`,
+            message: `Direct upload to storage failed with status ${xhr.status}`,
+            error: `Direct upload to storage failed with status ${xhr.status}`,
           });
         }
       };
@@ -391,18 +474,93 @@ export const api = {
 
       xhr.send(file);
     });
-  },
+  }
+
+  // Alias for backward compatibility
+  async uploadToPresignedUrl(
+    uploadUrl: string,
+    file: File,
+    onProgress?: (progressPercent: number) => void
+  ): Promise<void> {
+    return this.directUploadToMinIO(uploadUrl, file, onProgress);
+  }
 
   async getUploadStatus(key: string): Promise<UploadStatusResponse> {
-    return request<UploadStatusResponse>(`/uploads/${encodeURIComponent(key)}/status`);
-  },
+    const res = await this.request<UploadStatusResponse>(
+      `/uploads/${encodeURIComponent(key)}/status`
+    );
+    return res.data;
+  }
 
-  /**
-   * Polls upload status until "ok" or "failed"
-   */
+  async getVideoStreamUrl(key: string): Promise<string> {
+    const res = await this.request<{ url: string; expires_in?: number }>(
+      `/uploads/${encodeURIComponent(key)}/stream`
+    );
+    return res.data.url;
+  }
+
+  // Alias for backward compatibility
+  async getStreamUrl(keyOrPath: string): Promise<{ url: string; expires_in?: number }> {
+    const path =
+      keyOrPath.startsWith("/") ||
+      keyOrPath.startsWith("http://") ||
+      keyOrPath.startsWith("https://")
+        ? keyOrPath
+        : `/uploads/${encodeURIComponent(keyOrPath)}/stream`;
+    const res = await this.request<{ url: string; expires_in?: number }>(path);
+    return res.data;
+  }
+
+  async getStreamFromLocation(locationPath: string): Promise<{ url: string; expires_in?: number }> {
+    return this.getStreamUrl(locationPath);
+  }
+
+  async getLastUpload(): Promise<LastUploadMetadata> {
+    const res = await this.request<LastUploadMetadata>("/uploads/last");
+    return res.data;
+  }
+
+  async createConversionJob(params: ConversionJobRequest): Promise<ConversionJobResponse> {
+    const res = await this.request<ConversionJobResponse>("/jobs", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+    return res.data;
+  }
+
+  // Alias for backward compatibility
+  async convert(payload: ConvertPayload): Promise<ConversionJobResponse> {
+    const key = payload.stream_key || payload.upload_key;
+    const body: ConversionJobRequest = {
+      upload_key: key,
+      start_time: payload.start_time,
+      end_time: payload.end_time,
+      width: payload.width,
+      fps: payload.fps,
+      loop: payload.loop,
+    };
+    return this.createConversionJob(body);
+  }
+
+  async getJobStatus(jobId: string): Promise<ConversionJobStatus> {
+    const res = await this.request<ConversionJobStatus>(
+      `/jobs/${encodeURIComponent(jobId)}/status`
+    );
+    return res.data;
+  }
+
+  // Alias for backward compatibility
+  async getConvertStatus(jobId: string): Promise<ConversionJobStatus> {
+    return this.getJobStatus(jobId);
+  }
+
   async pollUploadStatus(
     key: string,
-    { intervalMs = 1200, maxAttempts = 40, signal }: { intervalMs?: number; maxAttempts?: number; signal?: AbortSignal } = {}
+    {
+      intervalMs = 1200,
+      maxAttempts = 40,
+      signal,
+    }: { intervalMs?: number; maxAttempts?: number; signal?: AbortSignal } = {}
   ): Promise<UploadStatusResponse> {
     let attempts = 0;
     while (attempts < maxAttempts) {
@@ -410,7 +568,7 @@ export const api = {
         throw new DOMException("Aborted", "AbortError");
       }
       const data = await this.getUploadStatus(key);
-      if (data.status === "ok") return data;
+      if (data.status === "ready" || data.status === "ok") return data;
       if (data.status === "failed") {
         throw {
           status: 500,
@@ -428,77 +586,8 @@ export const api = {
       message: "Upload processing timeout",
       error: "Upload processing timeout",
     };
-  },
+  }
 
-  /**
-   * Retrieves presigned streaming URL for video playback.
-   * Accepts either an upload/converted key or a location path (e.g. "/uploads/converted_xxx.mp4/stream").
-   */
-  async getStreamUrl(keyOrPath: string): Promise<StreamResponse> {
-    const path =
-      keyOrPath.startsWith("/") || keyOrPath.startsWith("http://") || keyOrPath.startsWith("https://")
-        ? keyOrPath
-        : `/uploads/${encodeURIComponent(keyOrPath)}/stream`;
-    return request<StreamResponse>(path);
-  },
-
-  /**
-   * Retrieves presigned streaming URL from the Location header path.
-   */
-  async getStreamFromLocation(locationPath: string): Promise<StreamResponse> {
-    return this.getStreamUrl(locationPath);
-  },
-
-  async getLastUpload(): Promise<LastUploadMetadata> {
-    return request<LastUploadMetadata>("/uploads/last");
-  },
-
-  // ---- GIF Conversion & Jobs ----
-  /**
-   * POST /jobs (was /convert) - Returns 202 Accepted with Location header / job response
-   */
-  async convert(payload: ConvertPayload): Promise<ConvertJobResponse> {
-    const key = payload.stream_key || payload.upload_key;
-    const body = {
-      ...payload,
-      upload_key: key,
-      stream_key: key,
-    };
-    const res = await request<ConvertJobResponse | any>("/jobs", {
-      method: "POST",
-      body,
-    });
-
-    // If backend returns object with job_id, return it
-    if (res && typeof res === "object" && res.job_id) {
-      return res as ConvertJobResponse;
-    }
-
-    // Extract job ID from Location header if available: /jobs/{jobId}/status
-    if (res && typeof res === "object" && res.location) {
-      const match = res.location.match(/\/jobs\/([^/]+)/);
-      if (match && match[1]) {
-        return {
-          job_id: match[1],
-          status: "queued",
-          location: res.location,
-        };
-      }
-    }
-
-    return res as ConvertJobResponse;
-  },
-
-  /**
-   * GET /jobs/{jobId}/status (was /convert/{jobId}/status)
-   */
-  async getConvertStatus(jobId: string): Promise<ConvertStatusResponse> {
-    return request<ConvertStatusResponse>(`/jobs/${encodeURIComponent(jobId)}/status`);
-  },
-
-  /**
-   * Polls conversion status every 1.5s until "completed" or "failed"
-   */
   async pollConversion(
     jobId: string,
     {
@@ -506,11 +595,14 @@ export const api = {
       intervalMs = 1500,
       signal,
     }: {
-      onStatus?: (status: ConversionStatus, progress?: number) => void;
+      onStatus?: (
+        status: "queued" | "processing" | "done" | "completed" | "failed",
+        progress?: number
+      ) => void;
       intervalMs?: number;
       signal?: AbortSignal;
     } = {}
-  ): Promise<ConvertStatusResponse> {
+  ): Promise<ConversionJobStatus> {
     return new Promise((resolve, reject) => {
       let timer: NodeJS.Timeout | null = null;
       let settled = false;
@@ -523,12 +615,12 @@ export const api = {
       const poll = async () => {
         if (settled || signal?.aborted) return;
         try {
-          const res = await this.getConvertStatus(jobId);
+          const res = await this.getJobStatus(jobId);
           if (settled || signal?.aborted) return;
 
           onStatus?.(res.status, res.progress);
 
-          if (res.status === "completed") {
+          if (res.status === "done" || res.status === "completed") {
             cleanup();
             resolve(res);
           } else if (res.status === "failed") {
@@ -559,121 +651,249 @@ export const api = {
 
       timer = setTimeout(poll, 100);
     });
-  },
+  }
 
-  // ---- GIF Library ----
-  async listGifs(status?: "all" | "public" | "private"): Promise<GifListResponse | GifItem[]> {
+  // ==========================================
+  // GIF Management
+  // ==========================================
+  async getMyGifs(
+    status: string = "all",
+    page: number = 1,
+    limit: number = 20
+  ): Promise<GifListResponse> {
+    const res = await this.request<GifListResponse>(
+      `/gifs/me?status=${encodeURIComponent(status)}&page=${page}&limit=${limit}`
+    );
+    return res.data;
+  }
+
+  // Alias for backward compatibility
+  async listGifs(status?: "all" | "public" | "private" | string): Promise<GifListResponse | GifItem[]> {
     const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
-    return request<GifListResponse | GifItem[]>(`/gifs/me${query}`);
-  },
+    const res = await this.request<GifListResponse | GifItem[]>(`/gifs/me${query}`);
+    return res.data;
+  }
+
+  async getUserGifs(userId: string): Promise<GifItem[]> {
+    const res = await this.request<GifItem[]>(`/gifs/user/${encodeURIComponent(userId)}`);
+    return res.data;
+  }
 
   async getRecentGifs(): Promise<GifItem[]> {
-    return request<GifItem[]>("/gifs/me/recents");
-  },
+    const res = await this.request<GifItem[]>("/gifs/me/recents");
+    return res.data;
+  }
 
+  async getGifByKey(key: string): Promise<{ gif: GifItem; etag: string }> {
+    const res = await this.request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`);
+    const etag = res.headers.get("ETag") || res.data?.updated_at || "";
+    return { gif: res.data, etag };
+  }
+
+  // Alias for backward compatibility
   async getGif(key: string): Promise<GifItem> {
-    return request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`);
-  },
+    const res = await this.getGifByKey(key);
+    return res.gif;
+  }
 
-  async getGifThumbnail(key: string): Promise<GifThumbnailResponse> {
-    return request<GifThumbnailResponse>(`/gifs/me/${encodeURIComponent(key)}/thumbnail`);
-  },
-
-  async getDownloadUrl(key: string): Promise<DownloadResponse> {
-    return request<DownloadResponse>(`/gifs/me/${encodeURIComponent(key)}/download`);
-  },
-
-  /**
-   * PATCH /gifs/me/{key} with partial update and optimistic locking (If-Match: <updated_at>)
-   */
   async updateGif(
     key: string,
-    patch: { name?: string; status?: "public" | "private" | string; persist?: boolean },
-    ifMatch?: string
-  ): Promise<GifItem | { message: string }> {
-    return request<GifItem | { message: string }>(`/gifs/me/${encodeURIComponent(key)}`, {
+    updates: GifUpdateRequest,
+    etag?: string
+  ): Promise<GifItem> {
+    const headers: Record<string, string> = {};
+    if (etag) {
+      headers["If-Match"] = etag.replace(/^"|"$/g, "");
+    }
+    const res = await this.request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`, {
       method: "PATCH",
-      body: patch,
-      ifMatch,
+      headers,
+      ifMatch: etag,
+      body: JSON.stringify(updates),
     });
-  },
+    return res.data;
+  }
 
+  // Alias for backward compatibility
   async updateGifVisibility(
     key: string,
-    patch: { status: "public" | "private" } | any,
-    ifMatch?: string
-  ): Promise<{ message: string }> {
-    return request<{ message: string }>(`/gifs/me/${encodeURIComponent(key)}`, {
-      method: "PATCH",
-      body: patch,
-      ifMatch,
-    });
-  },
+    patch: { status: "public" | "private" | string } | GifUpdateRequest,
+    etag?: string
+  ): Promise<GifItem> {
+    return this.updateGif(key, patch, etag);
+  }
 
-  async deleteGif(key: string): Promise<{ gif_key: string; status: string } | string> {
-    return request<{ gif_key: string; status: string } | string>(`/gifs/me/${encodeURIComponent(key)}`, {
+  async deleteGif(key: string): Promise<void> {
+    await this.request<void>(`/gifs/me/${encodeURIComponent(key)}`, {
       method: "DELETE",
     });
-  },
+  }
 
-  async saveRecentGif(key: string, ifMatch?: string): Promise<void> {
-    // Uses PATCH /gifs/me/{key} with { persist: true } or POST /gifs/me/recents/{key}/save
+  async getGifDownloadUrl(key: string): Promise<string> {
+    const res = await this.request<{ url?: string; download_url?: string } | string>(
+      `/gifs/me/${encodeURIComponent(key)}/download`
+    );
+    if (typeof res.data === "string") return res.data;
+    return res.data?.url || res.data?.download_url || "";
+  }
+
+  // Alias for backward compatibility
+  async getDownloadUrl(key: string): Promise<{ url: string }> {
+    const url = await this.getGifDownloadUrl(key);
+    return { url };
+  }
+
+  async getGifThumbnailUrl(key: string): Promise<string> {
+    const res = await this.request<{ url?: string; thumbnail?: string } | string>(
+      `/gifs/me/${encodeURIComponent(key)}/thumbnail`
+    );
+    if (typeof res.data === "string") return res.data;
+    return res.data?.url || res.data?.thumbnail || "";
+  }
+
+  // Alias for backward compatibility
+  async getGifThumbnail(key: string): Promise<{ thumbnail: string; url: string }> {
+    const url = await this.getGifThumbnailUrl(key);
+    return { thumbnail: url, url };
+  }
+
+  async saveRecentGif(key: string, etag?: string): Promise<void> {
     try {
-      await request<void>(`/gifs/me/${encodeURIComponent(key)}`, {
-        method: "PATCH",
-        body: { persist: true },
-        ifMatch,
-      });
+      await this.updateGif(key, { persist: true }, etag);
     } catch {
-      await request<void>(`/gifs/me/recents/${encodeURIComponent(key)}/save`, {
+      await this.request<void>(`/gifs/me/recents/${encodeURIComponent(key)}/save`, {
         method: "POST",
       });
     }
-  },
+  }
 
-  // ---- Sharing ----
-  /**
-   * POST /gifs/me/{key}/shares (upserts/renews expire_at if share already exists)
-   */
-  async shareGif(key: string, payload: SharePayload): Promise<string> {
-    return request<string>(`/gifs/me/${encodeURIComponent(key)}/shares`, {
+  // ==========================================
+  // Share APIs (Account & Public Token)
+  // ==========================================
+  async shareWithAccount(
+    gifKey: string,
+    recipientEmail: string,
+    expireAt: Date | string
+  ): Promise<void> {
+    const isoDate = typeof expireAt === "string" ? expireAt : expireAt.toISOString();
+    await this.request<void>(`/gifs/me/${encodeURIComponent(gifKey)}/shares`, {
       method: "POST",
-      body: payload,
+      body: JSON.stringify({
+        shared_with: recipientEmail,
+        expire_at: isoDate,
+      }),
     });
-  },
+  }
 
-  async listSharedGifs(): Promise<SharedGifItem[]> {
-    return request<SharedGifItem[]>("/gifs/me/shares");
-  },
+  // Alias for backward compatibility
+  async shareGif(key: string, payload: AccountShareRequest): Promise<void> {
+    return this.shareWithAccount(key, payload.shared_with, payload.expire_at);
+  }
 
-  async revokeShare(key: string, shareWithUserId: string): Promise<{ message: string } | string> {
-    return request<{ message: string } | string>(
-      `/gifs/me/${encodeURIComponent(key)}/shares/${encodeURIComponent(shareWithUserId)}`,
+  async listSharedGifs(): Promise<SharedGifRecord[]> {
+    const res = await this.request<SharedGifRecord[]>("/gifs/me/shares");
+    return res.data;
+  }
+
+  async revokeShare(gifKey: string, shareWithId: string): Promise<void> {
+    await this.request<void>(
+      `/gifs/me/${encodeURIComponent(gifKey)}/shares/${encodeURIComponent(shareWithId)}`,
       {
         method: "DELETE",
       }
     );
-  },
+  }
 
-  // ---- Token-Based Sharing ----
-  /**
-   * POST /s - Generates a share token and queues an email notification with /s/{token}
-   */
-  async createShareToken(payload: CreateShareByTokenRequest): Promise<CreateShareByTokenResponse> {
-    return request<CreateShareByTokenResponse>("/s", {
+  async createPublicShareToken(data: TokenShareRequest): Promise<TokenShareResponse> {
+    const res = await this.request<TokenShareResponse>("/s", {
       method: "POST",
-      body: payload,
+      body: JSON.stringify(data),
     });
-  },
+    return res.data;
+  }
 
-  /**
-   * GET /s/{token} - Fetches shared GIF details using a valid share token (Public endpoint, no auth required)
-   */
-  async getSharedGifByToken(token: string): Promise<SharedGifTokenResponse> {
-    return request<SharedGifTokenResponse>(`/s/${encodeURIComponent(token)}`, {
+  // Alias for backward compatibility
+  async createShareToken(payload: {
+    gif_key: string;
+    email?: string;
+    shared_with_email?: string;
+    expire_at: string;
+  }): Promise<TokenShareResponse> {
+    return this.createPublicShareToken({
+      gif_key: payload.gif_key,
+      shared_with_email: payload.shared_with_email || payload.email || "",
+      expire_at: payload.expire_at,
+    });
+  }
+
+  async getPublicShareByToken(token: string): Promise<PublicShareDetails> {
+    const res = await this.request<PublicShareDetails>(`/s/${encodeURIComponent(token)}`, {
       authed: false,
     });
-  },
-};
+    return res.data;
+  }
 
+  // Alias for backward compatibility
+  async getSharedGifByToken(token: string): Promise<PublicShareDetails> {
+    return this.getPublicShareByToken(token);
+  }
+
+  async getPublicShareDownload(token: string): Promise<string> {
+    const res = await this.request<{ url: string }>(
+      `/s/${encodeURIComponent(token)}/download`,
+      {
+        authed: false,
+      }
+    );
+    return res.data.url;
+  }
+
+  // ==========================================
+  // Friendship APIs (Social Features)
+  // ==========================================
+  async sendFriendRequest(receiverId: string): Promise<Friendship> {
+    const res = await this.request<Friendship>("/friends/requests", {
+      method: "POST",
+      body: JSON.stringify({ receiver_id: receiverId }),
+    });
+    return res.data;
+  }
+
+  async listPendingFriendRequests(): Promise<FriendUser[]> {
+    const res = await this.request<FriendUser[]>("/friends/requests");
+    return res.data;
+  }
+
+  async acceptFriendRequest(friendshipId: string): Promise<Friendship> {
+    const res = await this.request<Friendship>(
+      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      {
+        method: "PATCH",
+      }
+    );
+    return res.data;
+  }
+
+  async rejectFriendRequest(friendshipId: string): Promise<void> {
+    await this.request<void>(
+      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      {
+        method: "DELETE",
+      }
+    );
+  }
+
+  async listFriends(): Promise<FriendUser[]> {
+    const res = await this.request<FriendUser[]>("/friends");
+    return res.data;
+  }
+
+  async removeFriend(friendshipId: string): Promise<void> {
+    await this.request<void>(`/friends/${encodeURIComponent(friendshipId)}`, {
+      method: "DELETE",
+    });
+  }
+}
+
+export const api = new ApiClient();
 export default api;

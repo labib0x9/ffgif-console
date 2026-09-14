@@ -79,4 +79,29 @@ export function extractStreamingKey(location?: string | null, fallbackKey = ""):
   return location || fallbackKey;
 }
 
-
+/**
+ * Resolves full media URL for thumbnails and GIF assets.
+ * Handles relative endpoints (e.g. /gifs/me/...) by prefixing NEXT_PUBLIC_API_URL / BASE_URL,
+ * and passes absolute URLs (http://, https://, data:, blob:) through unmodified.
+ */
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url || typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("blob:")
+  ) {
+    return trimmed;
+  }
+  const base =
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8080" : "");
+  if (trimmed.startsWith("/")) {
+    return base ? `${base}${trimmed}` : trimmed;
+  }
+  return base ? `${base}/${trimmed}` : `/${trimmed}`;
+}
