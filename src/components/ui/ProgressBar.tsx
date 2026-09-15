@@ -1,7 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 
-export interface ProgressBarProps {
+interface ProgressBarProps {
   progress?: number; // 0 to 100
   isIndeterminate?: boolean;
   label?: string;

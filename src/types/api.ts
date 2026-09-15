@@ -2,6 +2,7 @@
 // User & Auth Types
 // ==========================================
 export interface UserProfile {
+  id?: string;
   username: string;
   fullname: string;
   email: string;
@@ -42,11 +43,9 @@ export interface PresignedUploadResponse {
 }
 
 export interface UploadStatusResponse {
-  key: string;
-  status: "uploading" | "ready" | "failed" | string;
+  key?: string;
+  status: "uploading" | "ready" | "ok" | "failed" | string;
   location?: string;
-  stream_key?: string;
-  streaming_key?: string;
 }
 
 export interface ConversionJobRequest {
@@ -78,8 +77,6 @@ export interface ConversionJobStatus {
 export interface GifItem {
   key: string;
   name?: string;
-  status?: string;
-  persist?: boolean;
   url: string;
   thumbnail_url?: string;
   download?: number;
@@ -87,7 +84,7 @@ export interface GifItem {
   width?: number;
   height?: number;
   duration_seconds?: number;
-  is_public?: boolean;
+  is_public: boolean;
   created_at: string;
   updated_at?: string;
   etag?: string;
@@ -103,27 +100,20 @@ export interface GifListResponse {
 export interface GifUpdateRequest {
   name?: string;
   is_public?: boolean;
-  persist?: boolean;
-  status?: string;
 }
 
 // ==========================================
 // Share Types
 // ==========================================
-export interface AccountShareRequest {
-  shared_with: string; // Recipient registered user's email
-  expire_at: string; // ISO 8601 future date
-}
-
 export interface TokenShareRequest {
   gif_key: string;
-  shared_with_email: string;
+  email: string;
   expire_at: string; // ISO 8601 future date
 }
 
 export interface TokenShareResponse {
   token: string;
-  share_url: string; // Public share link: /s/{token}
+  share_url?: string; // Public share link: /s/{token}
 }
 
 export interface PublicShareDetails {
@@ -149,10 +139,6 @@ export interface SharedGifRecord {
 // ==========================================
 // Friend Types
 // ==========================================
-export interface FriendRequest {
-  receiver_id: string;
-}
-
 export interface Friendship {
   id: string;
   requester_id: string;
@@ -173,29 +159,10 @@ export interface FriendUser {
 // ==========================================
 // Error Structure
 // ==========================================
-export type ApiErrorCode =
-  | "VALIDATION_FAILED"
-  | "BAD_REQUEST"
-  | "RATE_LIMITED"
-  | "INTERNAL_ERROR"
-  | "PRECONDITION_FAILED"
-  | "AUTH_INVALID_CREDENTIALS"
-  | "AUTH_USER_NOT_VERIFIED"
-  | "AUTH_USER_EXISTS"
-  | "AUTH_USER_NOT_FOUND"
-  | "AUTH_RESET_TOKEN_INVALID"
-  | "AUTH_VERIFY_TOKEN_INVALID"
-  | "GIF_NOT_FOUND"
-  | "GIF_FORBIDDEN"
-  | "JOB_NOT_FOUND"
-  | "SHARE_NOT_FOUND"
-  | "SHARE_FORBIDDEN"
-  | string;
-
 export interface ApiError {
   error?: string;
   message?: string;
-  error_code?: ApiErrorCode;
+  error_code?: string;
   status?: number;
   code?: number;
   headers?: Headers;

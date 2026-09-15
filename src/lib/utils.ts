@@ -70,38 +70,21 @@ export function getRemainingTime(dateString: string): string {
   }
 }
 
-export function extractStreamingKey(location?: string | null, fallbackKey = ""): string {
-  if (!location) return fallbackKey;
-  const match = location.match(/\/uploads\/([^?#]+?)(?:\/stream)?(?:\?|#|$)/);
-  if (match && match[1]) {
-    return decodeURIComponent(match[1]);
-  }
-  return location || fallbackKey;
-}
 
 /**
- * Resolves full media URL for thumbnails and GIF assets.
- * Handles relative endpoints (e.g. /gifs/me/...) by prefixing NEXT_PUBLIC_API_URL / BASE_URL,
- * and passes absolute URLs (http://, https://, data:, blob:) through unmodified.
+ * Resolves full media URL for relative endpoints or passes absolute URLs through.
  */
 export function resolveMediaUrl(url?: string | null): string {
-  if (!url || typeof url !== "string") return "";
-  const trimmed = url.trim();
-  if (!trimmed) return "";
+  if (!url) return "";
   if (
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("data:") ||
-    trimmed.startsWith("blob:")
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("data:") ||
+    url.startsWith("blob:")
   ) {
-    return trimmed;
+    return url;
   }
-  const base =
-    process.env.NEXT_PUBLIC_API_URL ||
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8080" : "");
-  if (trimmed.startsWith("/")) {
-    return base ? `${base}${trimmed}` : trimmed;
-  }
-  return base ? `${base}/${trimmed}` : `/${trimmed}`;
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+  return `${base}${url.startsWith("/") ? url : `/${url}`}`;
 }
+

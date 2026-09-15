@@ -5,7 +5,11 @@ import { ApiError } from "@/types";
  */
 const ERROR_CODE_MESSAGES: Record<string, string> = {
   VALIDATION_FAILED: "Please check your inputs and fulfill all validation requirements.",
+  BAD_REQUEST: "Invalid request parameters. Please verify your input.",
   PRECONDITION_FAILED: "This item was modified in another session. Please refresh to load the latest data.",
+  RATE_LIMITED: "Too many requests. Please slow down and wait a moment before retrying.",
+  INTERNAL_ERROR: "An internal server error occurred. Please try again later.",
+  UPSTREAM_UNAVAILABLE: "A dependent service is currently unavailable. Please try again shortly.",
   AUTH_INVALID_CREDENTIALS: "Invalid email or password. Please verify your credentials and try again.",
   AUTH_USER_NOT_VERIFIED: "Your account is not verified yet. Please check your email or request a new verification link.",
   AUTH_USER_EXISTS: "An account with this email address or username already exists.",
@@ -17,7 +21,9 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   JOB_NOT_FOUND: "The conversion job was not found or has expired.",
   SHARE_NOT_FOUND: "The shared link was not found or has expired.",
   SHARE_FORBIDDEN: "You do not have permission to access or revoke this share.",
-  RATE_LIMITED: "Too many requests. Please slow down and wait a moment before retrying.",
+  FRIENDSHIP_NOT_FOUND: "Friend request or friendship was not found.",
+  FRIENDSHIP_FORBIDDEN: "You do not have permission to perform this friend action.",
+  FRIENDSHIP_ALREADY_EXISTS: "A friend request or friendship already exists with this user.",
 };
 
 /**
@@ -61,15 +67,6 @@ export function getApiErrorMessage(
 }
 
 /**
- * Returns the error code from an unknown error object if present.
- */
-export function getApiErrorCode(err: unknown): string | undefined {
-  if (!err || typeof err !== "object") return undefined;
-  const apiErr = err as Partial<ApiError>;
-  return apiErr.error_code || (typeof apiErr.code === "string" ? apiErr.code : undefined);
-}
-
-/**
  * Checks if the error is an Optimistic Concurrency Control (OCC) conflict (412 Precondition Failed).
  */
 export function isPreconditionError(err: unknown): boolean {
@@ -79,18 +76,5 @@ export function isPreconditionError(err: unknown): boolean {
     apiErr.status === 412 ||
     apiErr.code === 412 ||
     apiErr.error_code === "PRECONDITION_FAILED"
-  );
-}
-
-/**
- * Checks if the error is a validation error (422 Unprocessable Entity).
- */
-export function isValidationError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const apiErr = err as Partial<ApiError>;
-  return (
-    apiErr.status === 422 ||
-    apiErr.code === 422 ||
-    apiErr.error_code === "VALIDATION_FAILED"
   );
 }

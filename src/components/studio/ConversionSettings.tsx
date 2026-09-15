@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
-export interface ConversionSettingsProps {
+interface ConversionSettingsProps {
   fps: number;
   width: number;
   loop: boolean;
@@ -18,6 +18,8 @@ export interface ConversionSettingsProps {
   onLoopChange: (loop: boolean) => void;
   onConvert: () => void;
   isConverting?: boolean;
+  isQuotaExceeded?: boolean;
+  quotaExceededMessage?: string;
 }
 
 export function ConversionSettings({
@@ -29,6 +31,8 @@ export function ConversionSettings({
   onLoopChange,
   onConvert,
   isConverting = false,
+  isQuotaExceeded = false,
+  quotaExceededMessage,
 }: ConversionSettingsProps) {
   const widthPresets = [
     { label: "240p", width: 240 },
@@ -148,6 +152,16 @@ export function ConversionSettings({
         </div>
       </div>
 
+      {/* Quota Exceeded Banner */}
+      {isQuotaExceeded && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="font-bold">Quota Reached:</span>
+            <span>{quotaExceededMessage || "You have reached your GIF generation limit. Please delete older GIFs in your Library to create new ones."}</span>
+          </div>
+        </div>
+      )}
+
       {/* Looping Toggle & Conversion Trigger */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-2xl bg-surface-200/90 border border-white/10">
         <div className="flex items-center gap-3">
@@ -177,8 +191,9 @@ export function ConversionSettings({
           size="lg"
           onClick={onConvert}
           isLoading={isConverting}
+          disabled={isQuotaExceeded}
           leftIcon={<Flame className="w-5 h-5 text-cyan-300" />}
-          className="w-full sm:w-auto shadow-xl shadow-indigo-600/30 font-bold px-8"
+          className="w-full sm:w-auto shadow-xl shadow-indigo-600/30 font-bold px-8 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Generate High-FPS GIF
         </Button>

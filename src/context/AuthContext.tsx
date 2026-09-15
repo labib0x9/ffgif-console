@@ -23,6 +23,18 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const TOKEN_KEY = "ffgif_token";
 
+function getUserIdFromToken(token: string | null): string | undefined {
+  if (!token) return undefined;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return undefined;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return payload.sub;
+  } catch {
+    return undefined;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -35,13 +47,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async (): Promise<User | null> => {
     try {
       const res = await api.getProfile();
-      const profile = res && "profile" in res ? res.profile : (res as unknown as User);
-      setUser(profile);
-      return profile;
+      const currentToken = api.getToken() || token;
+      const extractedId = getUserIdFromToken(currentToken);
+      const userWithId: User = {
+        ...res.profile,
+        id: res.profile.id || extractedId,
+        etag: res.etag,
+      };
+      setUser(userWithId);
+      return userWithId;
     } catch {
       return null;
     }
-  }, []);
+  }, [token]);
 
   const refreshQuota = useCallback(async (): Promise<UserQuota | null> => {
     try {
@@ -77,8 +95,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokenState(newToken);
       try {
         const [profileRes, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
-        const profile = profileRes && "profile" in profileRes ? profileRes.profile : (profileRes as unknown as User);
-        setUser(profile);
+        const extractedId = quotaData?.user_id || getUserIdFromToken(newToken);
+        const userWithId: User = {
+          ...profileRes.profile,
+          id: profileRes.profile.id || extractedId,
+          etag: profileRes.etag,
+        };
+        setUser(userWithId);
         setQuota(quotaData);
       } catch (err: any) {
         console.error("Error fetching user data after login:", err);
@@ -100,8 +123,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setTokenState(savedToken);
         try {
           const [profileRes, quotaData] = await Promise.all([api.getProfile(), api.getQuota()]);
-          const profile = profileRes && "profile" in profileRes ? profileRes.profile : (profileRes as unknown as User);
-          setUser(profile);
+          const extractedId = quotaData?.user_id || getUserIdFromToken(savedToken);
+          const userWithId: User = {
+            ...profileRes.profile,
+            id: profileRes.profile.id || extractedId,
+            etag: profileRes.etag,
+          };
+          setUser(userWithId);
           setQuota(quotaData);
         } catch {
           // If token verification fails on boot

@@ -31,8 +31,13 @@ export default function LibraryPage() {
   const [activeTab, setActiveTab] = useState<TabType>("all");
   const [gifs, setGifs] = useState<GifItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "downloads">("newest");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const limit = 20;
 
   // Modals state
   const [selectedGif, setSelectedGif] = useState<GifItem | null>(null);
@@ -43,50 +48,72 @@ export default function LibraryPage() {
   const { refreshQuota } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
 
-  const fetchGifs = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      if (activeTab === "recents") {
-        const recents = await api.getRecentGifs();
-        setGifs(Array.isArray(recents) ? recents : []);
+  const fetchGifs = useCallback(
+    async (pageToFetch = 1, append = false) => {
+      if (append) {
+        setIsLoadingMore(true);
       } else {
-        const res = await api.listGifs(activeTab);
-        if (Array.isArray(res)) {
-          setGifs(res);
-        } else if (res && Array.isArray(res.data)) {
-          setGifs(res.data);
-        } else {
-          setGifs([]);
-        }
+        setIsLoading(true);
       }
-    } catch (err: any) {
-      toastError("Failed to Load GIFs", getApiErrorMessage(err, "Could not fetch GIFs from library."));
-      setGifs([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeTab, toastError]);
+
+      try {
+        if (activeTab === "recents") {
+          const recents = await api.getRecentGifs();
+          const list = Array.isArray(recents) ? recents : [];
+          setGifs(list);
+          setTotal(list.length);
+          setHasMore(false);
+          setPage(1);
+        } else {
+          const res = await api.getMyGifs(activeTab, pageToFetch, limit);
+          const dataList = Array.isArray(res?.data) ? res.data : [];
+          if (append) {
+            setGifs((prev) => [...prev, ...dataList]);
+          } else {
+            setGifs(dataList);
+          }
+          const totalCount = typeof res?.total === "number" ? res.total : dataList.length;
+          setTotal(totalCount);
+          setPage(pageToFetch);
+          setHasMore(pageToFetch * limit < totalCount);
+        }
+      } catch (err: any) {
+        toastError("Failed to Load GIFs", getApiErrorMessage(err, "Could not fetch GIFs from library."));
+        if (!append) setGifs([]);
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
+    },
+    [activeTab, toastError, limit]
+  );
 
   useEffect(() => {
-    fetchGifs();
+    fetchGifs(1, false);
   }, [fetchGifs]);
 
+  const handleLoadMore = () => {
+    if (!isLoadingMore && hasMore) {
+      fetchGifs(page + 1, true);
+    }
+  };
+
   const handleToggleVisibility = async (targetGif: GifItem) => {
-    const nextStatus = targetGif.status === "public" ? "private" : "public";
+    const nextIsPublic = !targetGif.is_public;
     const ifMatch = targetGif.updated_at || targetGif.etag;
     try {
-      await api.updateGifVisibility(targetGif.key, { status: nextStatus }, ifMatch);
+      await api.updateGif(targetGif.key, { is_public: nextIsPublic }, ifMatch);
       setGifs((prev) =>
-        prev.map((g) => (g.key === targetGif.key ? { ...g, status: nextStatus } : g))
+        prev.map((g) => (g.key === targetGif.key ? { ...g, is_public: nextIsPublic } : g))
       );
       if (selectedGif && selectedGif.key === targetGif.key) {
-        setSelectedGif((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setSelectedGif((prev) => (prev ? { ...prev, is_public: nextIsPublic } : null));
       }
-      toastSuccess("Visibility Updated", `GIF marked as ${nextStatus}.`);
+      toastSuccess("Visibility Updated", `GIF marked as ${nextIsPublic ? "public" : "private"}.`);
     } catch (err: any) {
       if (isPreconditionError(err)) {
         toastError("Conflict (412)", "GIF was modified elsewhere. Refreshing library...");
-        fetchGifs();
+        fetchGifs(1, false);
       } else {
         toastError("Error", getApiErrorMessage(err, "Could not update visibility."));
       }
@@ -99,6 +126,7 @@ export default function LibraryPage() {
     try {
       await api.deleteGif(deleteGif.key);
       setGifs((prev) => prev.filter((g) => g.key !== deleteGif.key));
+      setTotal((prev) => Math.max(0, prev - 1));
       if (selectedGif?.key === deleteGif.key) {
         setSelectedGif(null);
       }
@@ -226,18 +254,38 @@ export default function LibraryPage() {
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredGifs.map((gif) => (
-            <GifCard
-              key={gif.key}
-              gif={gif}
-              onSelect={(g) => setSelectedGif(g)}
-              onShare={(g) => setShareGif(g)}
-              onDelete={(g) => setDeleteGif(g)}
-              onToggleVisibility={handleToggleVisibility}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {filteredGifs.map((gif) => (
+              <GifCard
+                key={gif.key}
+                gif={gif}
+                onSelect={(g) => setSelectedGif(g)}
+                onShare={(g) => setShareGif(g)}
+                onDelete={(g) => setDeleteGif(g)}
+                onToggleVisibility={handleToggleVisibility}
+              />
+            ))}
+          </div>
+
+          {/* Pagination Load More Controls */}
+          {hasMore && (
+            <div className="flex flex-col items-center justify-center gap-2 pt-6 pb-2">
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={handleLoadMore}
+                isLoading={isLoadingMore}
+                className="px-8 shadow-lg font-semibold"
+              >
+                Load More GIFs
+              </Button>
+              <span className="text-xs text-slate-500 font-mono">
+                Showing {gifs.length} of {total} GIFs
+              </span>
+            </div>
+          )}
+        </>
       )}
 
       {/* Modals */}

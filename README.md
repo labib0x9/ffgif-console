@@ -134,19 +134,38 @@ func main() {
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Don't intercept API routes
-		if strings.HasPrefix(r.URL.Path, "/auth") ||
-			strings.HasPrefix(r.URL.Path, "/users") ||
-			strings.HasPrefix(r.URL.Path, "/uploads") ||
-			strings.HasPrefix(r.URL.Path, "/convert") ||
-			strings.HasPrefix(r.URL.Path, "/gifs") {
+		if strings.HasPrefix(r.URL.Path, "/auth/") ||
+			strings.HasPrefix(r.URL.Path, "/users/") ||
+			strings.HasPrefix(r.URL.Path, "/uploads/") ||
+			strings.HasPrefix(r.URL.Path, "/jobs/") ||
+			strings.HasPrefix(r.URL.Path, "/gifs/") ||
+			strings.HasPrefix(r.URL.Path, "/friends/") {
 			http.DefaultServeMux.ServeHTTP(w, r)
 			return
 		}
 
-		// Try serving file directly
 		path := strings.TrimPrefix(r.URL.Path, "/")
 		if path == "" {
 			path = "index.html"
+		}
+
+		// Dynamic route fallbacks for static export
+		if strings.HasPrefix(path, "s/") {
+			if _, err := subFS.Open(path + ".html"); err != nil {
+				// Cold load for dynamic token: serve preview.html
+				r.URL.Path = "/s/preview.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		if strings.HasPrefix(path, "user/") {
+			if _, err := subFS.Open(path + ".html"); err != nil {
+				// Cold load for dynamic user profile: serve preview.html
+				r.URL.Path = "/user/preview.html"
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
 
 		// If path doesn't have an extension, try appending .html (e.g. /studio -> studio.html)
@@ -201,20 +220,26 @@ func main() {
 src/
 ├── app/
 │   ├── (auth)/
-│   │   ├── login/page.tsx             # Sign in with demo prefill button
+│   │   ├── login/page.tsx             # Sign in with demo prefill & unverified account CTA
 │   │   ├── signup/page.tsx            # Sign up with real-time requirements checklist
-│   │   ├── verify/page.tsx            # Reads ?token=, auto-verifies & resend email
+│   │   ├── verify/page.tsx            # Reads ?token= & ?email=, auto-verifies & resends email
 │   │   ├── forgot-password/page.tsx   # Request reset password email
 │   │   └── reset-password/page.tsx    # Sets new password using ?token=
+│   ├── auth/
+│   │   ├── verify/page.tsx            # Alias matching backend email templates (/auth/verify?token=...)
+│   │   └── reset/page.tsx             # Alias matching backend email templates (/auth/reset?token=...)
 │   ├── (dashboard)/
 │   │   ├── layout.tsx                 # Protected Dashboard shell, Sidebar & Topbar with Quota pill
-│   │   ├── studio/page.tsx            # Upload -> Trimmer -> Settings -> Convert -> Results
-│   │   ├── library/page.tsx           # GIF Library grid, search, sort, filter tabs, detail drawer
-│   │   ├── shared/page.tsx            # Shared Hub with expiration timers & access revocation
+│   │   ├── studio/page.tsx            # Upload -> 60s Trimmer -> Settings -> Convert -> Results
+│   │   ├── library/page.tsx           # GIF Library grid, paginated loading, search, sort, filter tabs
+│   │   ├── shared/page.tsx            # Shared Hub (direction-aware: "You shared" vs "Shared with you")
+│   │   ├── friends/page.tsx           # Friends hub, pending requests, user ID copy & discovery
 │   │   └── settings/page.tsx          # User profile, password update, quota meters, danger zone
 │   ├── s/
 │   │   ├── page.tsx                   # Share token portal & fallback redirect
 │   │   └── [token]/page.tsx           # Dedicated token-based GIF viewer & downloader (/s/{token})
+│   ├── user/
+│   │   └── [userId]/page.tsx          # Public user profile & GIF showcase
 │   ├── layout.tsx                     # Global Root Layout (Providers, Metadata, Viewport)
 │   ├── page.tsx                       # High-converting Landing Page with Hero & Interactive Demo
 │   ├── globals.css                    # Tailwind CSS, custom dark theme, glassmorphism
@@ -224,7 +249,7 @@ src/
 │   ├── layout/                        # Sidebar and Topbar navigation components
 │   ├── library/                       # GifCard, GifDetailModal, ShareModal (with token share link generation)
 │   ├── shared/                        # SharedGifTokenClient (authenticated expiring link viewer)
-│   ├── studio/                        # UploadDropzone, VideoTrimmer, ConversionSettings,
+│   ├── studio/                        # UploadDropzone, VideoTrimmer (60s max), ConversionSettings (quota guard),
 │   │                                  # ConvertingModal, GifResultViewer
 │   └── ui/                            # Button, Input, Badge, Modal, ProgressBar, ConfirmModal
 ├── context/
@@ -238,6 +263,8 @@ src/
 └── types/
     └── index.ts                       # Complete TypeScript definitions
 ```
+
+> **Dual Auth Routes Note**: The Go backend email service generates verification and reset links pointing to `/auth/verify?token=...` and `/auth/reset?token=...`. FFgif maintains both these aliases under `src/app/auth/*` as well as the standard routes (`/verify`, `/reset-password`) to ensure full backwards compatibility with all email links.
 
 ---
 
@@ -256,17 +283,17 @@ The frontend interacts with the following backend REST routes:
 - `POST /auth/logout` - Invalidate token (Redis blocklist)
 
 ### User Profile & Quotas
-- `GET /users/profile/me` - Fetch profile metadata with ETag
-- `PATCH /users/profile/me` - Update profile with `If-Match: <updated_at>` (username, fullname, avatar_url)
-- `GET /users/me/quota` - Fetch storage bytes & GIF count limits
-- `PATCH /users/change-password` - Change account password
+- `GET /users/me/profile` - Fetch profile metadata with ETag (`id`, `username`, `fullname`, `avatar_url`, `verified`, `created_at`, `updated_at`, `role`)
+- `PATCH /users/me/profile` - Update profile with `If-Match: <updated_at>` (username, fullname, avatar_url)
+- `GET /users/me/quota` - Fetch storage bytes & GIF count limits (`used_bytes`, `total_bytes`, `gif_count`, `gif_limit`)
+- `PATCH /users/me/change-password` - Change account password (`current_password`, `password`, `confirm_password`)
 - `DELETE /users/me` - Delete account
 
 ### Video Ingestion & MinIO Storage
-- `POST /uploads` - Generate presigned `PUT` upload URL
+- `POST /uploads` - Generate presigned `PUT` upload URL (`{ key, upload_url, expires_in }`)
 - `PUT <upload_url>` - Direct binary upload to MinIO object storage
 - `GET /uploads/{key}/status` - Poll video preprocessing status
-- `GET /uploads/{key}/stream` - Get streaming video playback URL
+- `GET /uploads/{key}/stream` - Get streaming video playback URL (`{ url, expires_in }`)
 - `GET /uploads/last` - Get metadata of last uploaded video
 
 ### GIF Conversion Engine & Jobs
@@ -274,21 +301,28 @@ The frontend interacts with the following backend REST routes:
 - `GET /jobs/{jobId}/status` - Poll conversion status (`queued` | `converting` | `completed` | `failed`)
 
 ### Library & Sharing
-- `GET /gifs/me?status=all` - Fetch user GIFs (`all`, `public`, `private`)
+- `GET /gifs/me?page=1&limit=20` - Fetch user GIFs with pagination support
 - `GET /gifs/me/recents` - Fetch recent conversions
 - `GET /gifs/me/{key}` - Get single GIF metadata with ETag
 - `GET /gifs/me/{key}/thumbnail` - Get presigned thumbnail image URL
 - `GET /gifs/me/{key}/download` - Get presigned direct download URL
-- `PATCH /gifs/me/{key}` - Partial update with `If-Match: <updated_at>` (`status`, `name`, `persist`)
+- `PATCH /gifs/me/{key}` - Partial update with `If-Match: <updated_at>` (`name`, `is_public`)
 - `DELETE /gifs/me/{key}` - Delete GIF
-- `POST /gifs/me/recents/{key}/save` - Save temporary conversion into permanent library
-- `POST /gifs/me/{key}/shares` - Share GIF with another user (upserts/renews expiration)
+- `POST /gifs/me/recents/{key}/save` - Unconditionally save temporary conversion into permanent library
+- `POST /gifs/me/{key}/shares` - Share GIF with another user (`email`, `expire_at`)
 - `GET /gifs/me/shares` - List active shared GIF records
-- `DELETE /gifs/me/{key}/shares/{userId}` - Revoke share access
+- `DELETE /gifs/me/{key}/shares/{userId}` - Revoke share access (owner only)
 
 ### Token-Based Expiring Link Sharing
-- `POST /s` - Generate token share link & queue automated email notification to recipient (Auth Required: Bearer JWT; `{ gif_key, email, expire_at }` ➔ `201 Created` with `{ token }`)
+- `POST /s` - Generate token share link (`{ gif_key, email, expire_at }` ➔ `201 Created` with `{ token }`)
 - `GET /s/{token}` - Retrieve shared GIF playback & metadata via public token without authentication (`{ gif_key, name, url, thumbnail_url, expires_at, created_at }`)
+
+### Social & Friends
+- `GET /friends` - List accepted friends
+- `GET /friends/requests` - List pending incoming and outgoing friend requests
+- `POST /friends/requests` - Send friend request by UUID (`{ addressee_id }`)
+- `PATCH /friends/requests/{id}` - Accept or reject friend request (`{ action: "accept" | "reject" }`)
+- `DELETE /friends/{id}` - Unfriend user
 
 ---
 

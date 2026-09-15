@@ -10,16 +10,16 @@ import {
   Lock,
   Trash2,
   Play,
-  Loader2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { GifItem } from "@/types";
-import { formatDate, resolveMediaUrl } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
+import { getApiErrorMessage } from "@/lib/errors";
 
-export interface GifCardProps {
+interface GifCardProps {
   gif: GifItem;
   onSelect: (gif: GifItem) => void;
   onShare: (gif: GifItem) => void;
@@ -37,91 +37,31 @@ export function GifCard({
   const [isHovered, setIsHovered] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [isLoadingMedia, setIsLoadingMedia] = useState(false);
-
-  // Initialize with thumbnail_url or url if available
-  const [thumbUrl, setThumbUrl] = useState<string | null>(
-    gif.thumbnail_url || gif.url ? resolveMediaUrl(gif.thumbnail_url || gif.url) : null
-  );
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
 
   const { success: toastSuccess, error: toastError } = useToast();
 
-  const isPublic = gif.status === "public" || gif.is_public === true;
+  const isPublic = Boolean(gif.is_public);
 
-  // If thumbnail or image URL is missing, fetch from /gifs/me/{key}/thumbnail or /download
   useEffect(() => {
     let isMounted = true;
-
-    // If we already have a valid resolved URL, update state if gif prop changes
-    if (gif.thumbnail_url || gif.url) {
-      setThumbUrl(resolveMediaUrl(gif.thumbnail_url || gif.url));
-      return;
-    }
-
-    setIsLoadingMedia(true);
-    // Fetch presigned thumbnail URL for the GIF
-    api
-      .getGifThumbnailUrl(gif.key)
+    api.getGifThumbnailUrl(gif.key)
       .then((url) => {
-        if (isMounted) {
-          if (url && url.trim().length > 0) {
-            setThumbUrl(resolveMediaUrl(url));
-          } else {
-            // Fallback to download URL if thumbnail is empty
-            api
-              .getGifDownloadUrl(gif.key)
-              .then((dlUrl) => {
-                if (isMounted && dlUrl) {
-                  setThumbUrl(resolveMediaUrl(dlUrl));
-                }
-              })
-              .catch(() => {});
-          }
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          api
-            .getGifDownloadUrl(gif.key)
-            .then((dlUrl) => {
-              if (isMounted && dlUrl) {
-                setThumbUrl(resolveMediaUrl(dlUrl));
-              }
-            })
-            .catch(() => {});
-        }
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsLoadingMedia(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [gif.key, gif.thumbnail_url, gif.url]);
-
-  const handleImageError = () => {
-    // If thumbnail failed to load, try fetching a direct download URL as fallback
-    api
-      .getGifDownloadUrl(gif.key)
-      .then((url) => {
-        if (url) {
-          setThumbUrl(resolveMediaUrl(url));
+        if (isMounted && url) {
+          setThumbUrl(url);
         }
       })
       .catch(() => {});
-  };
+    return () => {
+      isMounted = false;
+    };
+  }, [gif.key]);
 
   const handleCopyLink = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+    const urlToCopy = `${base}/gifs/me/${gif.key}`;
     try {
-      const urlToCopy = thumbUrl || resolveMediaUrl(gif.url || gif.thumbnail_url);
-      if (!urlToCopy) {
-        toastError("Copy Failed", "No URL available.");
-        return;
-      }
       await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
       toastSuccess("Link Copied!", "Direct GIF URL copied to clipboard.");
@@ -135,18 +75,7 @@ export function GifCard({
     e.stopPropagation();
     setIsDownloading(true);
     try {
-      let downloadUrl = "";
-      try {
-        downloadUrl = await api.getGifDownloadUrl(gif.key);
-      } catch {
-        downloadUrl = thumbUrl || resolveMediaUrl(gif.url || gif.thumbnail_url) || "";
-      }
-
-      if (!downloadUrl) {
-        toastError("Download Failed", "No download link available.");
-        return;
-      }
-
+      const downloadUrl = await api.getGifDownloadUrl(gif.key);
       const a = document.createElement("a");
       a.href = downloadUrl;
       a.download = `${gif.name || gif.key}.gif`;
@@ -154,17 +83,12 @@ export function GifCard({
       a.click();
       document.body.removeChild(a);
       toastSuccess("Downloading", "Your download will begin shortly.");
-    } catch {
-      const fallback = thumbUrl || resolveMediaUrl(gif.url);
-      if (fallback) {
-        window.open(fallback, "_blank");
-      }
+    } catch (err: any) {
+      toastError("Download Failed", getApiErrorMessage(err, "Could not generate download URL."));
     } finally {
       setIsDownloading(false);
     }
   };
-
-  const displaySrc = thumbUrl;
 
   return (
     <div
@@ -175,18 +99,12 @@ export function GifCard({
     >
       {/* Media Thumbnail Overview Container */}
       <div className="relative aspect-video w-full bg-black/80 flex items-center justify-center overflow-hidden">
-        {displaySrc ? (
+        {thumbUrl ? (
           <img
-            src={displaySrc}
+            src={thumbUrl}
             alt={gif.name || gif.key}
-            onError={handleImageError}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
-        ) : isLoadingMedia ? (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-surface-200 text-slate-400 gap-2">
-            <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
-            <span className="text-[10px]">Loading thumbnail...</span>
-          </div>
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-surface-200 text-slate-500 font-mono text-xs px-2 text-center">
             {gif.name || gif.key}

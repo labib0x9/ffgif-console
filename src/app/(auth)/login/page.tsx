@@ -18,6 +18,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isUnverified, setIsUnverified] = useState(false);
 
   const { login } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
@@ -33,6 +34,7 @@ function LoginForm() {
     }
 
     setErrorMessage(null);
+    setIsUnverified(false);
     setIsLoading(true);
 
     try {
@@ -45,6 +47,8 @@ function LoginForm() {
         throw { status: 500, code: 500, message: "Missing token in login response" };
       }
     } catch (err: any) {
+      const isNotVerified = err?.error_code === "AUTH_USER_NOT_VERIFIED";
+      setIsUnverified(isNotVerified);
       const msg = getApiErrorMessage(err, "Login failed. Please verify credentials.");
       setErrorMessage(msg);
       toastError("Login Failed", msg);
@@ -57,6 +61,7 @@ function LoginForm() {
     setEmail("anonymous@ffgif.local");
     setPassword("anonymous@ffgif");
     setErrorMessage(null);
+    setIsUnverified(false);
   };
 
   return (
@@ -77,9 +82,22 @@ function LoginForm() {
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span className="leading-relaxed">{errorMessage}</span>
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex flex-col gap-2">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{errorMessage}</span>
+            </div>
+            {isUnverified && (
+              <div className="pt-1 pl-6">
+                <Link
+                  href={`/verify?email=${encodeURIComponent(email)}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors shadow-md"
+                >
+                  <span>Verify Account & Resend Link</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
           </div>
         )}
 

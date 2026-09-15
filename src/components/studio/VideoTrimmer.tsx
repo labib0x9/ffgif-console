@@ -14,15 +14,16 @@ import {
 import { formatDuration } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 
-export interface VideoTrimmerProps {
+interface VideoTrimmerProps {
   streamUrl: string;
-  filename: string;
   duration: number;
   startTime: number;
   endTime: number;
   onStartTimeChange: (time: number) => void;
   onEndTimeChange: (time: number) => void;
 }
+
+const MAX_CLIP_DURATION = 60; // 60s max clip limit
 
 export function VideoTrimmer({
   streamUrl,
@@ -47,8 +48,8 @@ export function VideoTrimmer({
       const dur = videoRef.current.duration;
       if (dur && !isNaN(dur) && dur > 0) {
         setVideoDuration(dur);
-        if (endTime === 0 || endTime > dur) {
-          onEndTimeChange(Math.min(dur, startTime + 5));
+        if (endTime === 0 || endTime > dur || (endTime - startTime) > MAX_CLIP_DURATION) {
+          onEndTimeChange(Math.min(dur, startTime + Math.min(5, MAX_CLIP_DURATION)));
         }
       }
     }
@@ -91,13 +92,15 @@ export function VideoTrimmer({
   };
 
   const handleStartChange = (val: number) => {
-    const newStart = Math.max(0, Math.min(val, endTime - 0.2));
+    const minStart = Math.max(0, endTime - MAX_CLIP_DURATION);
+    const newStart = Math.max(minStart, Math.min(val, endTime - 0.2));
     onStartTimeChange(parseFloat(newStart.toFixed(2)));
     seekTo(newStart);
   };
 
   const handleEndChange = (val: number) => {
-    const newEnd = Math.min(videoDuration, Math.max(val, startTime + 0.2));
+    const maxEnd = Math.min(videoDuration, startTime + MAX_CLIP_DURATION);
+    const newEnd = Math.min(maxEnd, Math.max(val, startTime + 0.2));
     onEndTimeChange(parseFloat(newEnd.toFixed(2)));
     seekTo(newEnd);
   };

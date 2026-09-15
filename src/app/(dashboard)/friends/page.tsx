@@ -8,12 +8,11 @@ import {
   Clock,
   Search,
   Check,
+  Copy,
   X,
   Trash2,
-  ExternalLink,
   Film,
   Sparkles,
-  ShieldCheck,
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -54,8 +53,8 @@ export default function FriendsPage() {
     setIsLoading(true);
     try {
       const [friendsList, requestsList] = await Promise.all([
-        api.listFriends().catch(() => []),
-        api.listPendingFriendRequests().catch(() => []),
+        api.listFriends(),
+        api.listPendingFriendRequests(),
       ]);
       setFriends(Array.isArray(friendsList) ? friendsList : []);
       setPendingRequests(Array.isArray(requestsList) ? requestsList : []);
@@ -147,6 +146,21 @@ export default function FriendsPage() {
       );
     });
   }, [friends, searchQuery]);
+
+  const [isCopiedUserId, setIsCopiedUserId] = useState(false);
+  const currentUserId = user?.id || "";
+
+  const handleCopyUserId = async () => {
+    if (!currentUserId) return;
+    try {
+      await navigator.clipboard.writeText(currentUserId);
+      setIsCopiedUserId(true);
+      toastSuccess("Copied!", "Your User ID was copied to clipboard.");
+      setTimeout(() => setIsCopiedUserId(false), 2500);
+    } catch {
+      toastError("Copy Failed", "Could not copy User ID.");
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -248,7 +262,7 @@ export default function FriendsPage() {
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-32 rounded-3xl bg-surface-100 border border-white/5 animate-pulse"
+                  className="h-44 rounded-3xl bg-surface-100 border border-white/5 animate-pulse"
                 />
               ))}
             </div>
@@ -258,11 +272,11 @@ export default function FriendsPage() {
                 <Users className="w-8 h-8" />
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-white">No Friends Found</h3>
+                <h3 className="text-base font-bold text-white">No Friends Connected</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   {searchQuery
                     ? `No friends matching "${searchQuery}".`
-                    : "You haven't added any friends yet. Connect with other users to share and view creations!"}
+                    : "Add your fellow creators by User ID to share GIFs and view showcases."}
                 </p>
               </div>
               <Button
@@ -271,35 +285,30 @@ export default function FriendsPage() {
                 onClick={() => setActiveTab("add")}
                 leftIcon={<UserPlus className="w-4 h-4" />}
               >
-                Send a Friend Request
+                Send Friend Request
               </Button>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredFriends.map((friend) => (
+              {filteredFriends.map((f) => (
                 <div
-                  key={friend.user_id}
-                  className="p-5 rounded-3xl bg-surface-100/90 border border-white/10 hover:border-indigo-500/30 transition-all shadow-xl flex flex-col justify-between space-y-4"
+                  key={f.user_id}
+                  className="p-5 rounded-3xl bg-surface-100/90 border border-white/10 flex flex-col justify-between gap-4 hover:border-indigo-500/30 transition-all shadow-lg"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-400 flex items-center justify-center text-sm font-bold text-white uppercase shrink-0 shadow-md ring-2 ring-white/10">
-                        {friend.fullname
-                          ? friend.fullname.charAt(0)
-                          : friend.username
-                          ? friend.username.charAt(0)
-                          : "U"}
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-cyan-500 p-0.5 shadow-md">
+                        <div className="w-full h-full bg-surface-200 rounded-[14px] flex items-center justify-center font-bold text-white uppercase text-sm">
+                          {f.fullname?.[0] || f.username?.[0] || "?"}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-white truncate">
-                          {friend.fullname || friend.username}
+                      <div>
+                        <h4 className="text-sm font-bold text-white tracking-tight truncate max-w-[150px]">
+                          {f.fullname || f.username}
                         </h4>
-                        <p className="text-xs text-indigo-300 font-mono truncate">
-                          @{friend.username}
-                        </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          Connected {formatDate(friend.created_at)}
-                        </p>
+                        <span className="text-xs text-indigo-300 font-mono">
+                          @{f.username}
+                        </span>
                       </div>
                     </div>
 
@@ -308,29 +317,37 @@ export default function FriendsPage() {
                     </Badge>
                   </div>
 
-                  {/* Actions */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-white/5">
-                    <Link
-                      href={`/user/${friend.user_id}`}
-                      className="flex-1"
-                    >
+                  <div className="space-y-2 pt-2 border-t border-white/5 text-xs text-slate-400">
+                    <div className="flex items-center justify-between font-mono text-[11px]">
+                      <span>User ID:</span>
+                      <span className="text-slate-300 truncate max-w-[140px]">{f.user_id}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span>Connected since:</span>
+                      <span className="text-slate-300">{formatDate(f.created_at)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Link href={`/user/${f.user_id}`} className="flex-1">
                       <Button
-                        variant="secondary"
                         size="sm"
+                        variant="secondary"
                         className="w-full"
-                        leftIcon={<Film className="w-3.5 h-3.5 text-cyan-400" />}
+                        leftIcon={<Film className="w-3.5 h-3.5" />}
                       >
-                        Public GIFs
+                        View Public GIFs
                       </Button>
                     </Link>
 
                     <Button
-                      variant="danger"
                       size="sm"
-                      onClick={() => setFriendToRemove(friend)}
+                      variant="ghost"
+                      onClick={() => setFriendToRemove(f)}
+                      className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
                       title="Remove Friend"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
                 </div>
@@ -340,9 +357,16 @@ export default function FriendsPage() {
         </div>
       )}
 
-      {/* Tab 2: Pending Requests */}
+      {/* Tab 2: Incoming Requests */}
       {activeTab === "requests" && (
         <div className="space-y-4">
+          <div className="flex items-center justify-between pb-1">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Clock className="w-4 h-4 text-indigo-400" />
+              Pending Incoming Requests ({pendingRequests.length})
+            </h3>
+          </div>
+
           {isLoading ? (
             <div className="space-y-3">
               {[1, 2].map((i) => (
@@ -354,12 +378,12 @@ export default function FriendsPage() {
             </div>
           ) : pendingRequests.length === 0 ? (
             <div className="p-12 text-center rounded-3xl bg-surface-100/50 border border-white/10 space-y-3 max-w-md mx-auto my-8">
-              <div className="w-14 h-14 rounded-2xl bg-surface-50 border border-white/10 text-slate-400 flex items-center justify-center mx-auto">
-                <Clock className="w-7 h-7" />
+              <div className="w-14 h-14 rounded-2xl bg-surface-50 border border-white/10 text-slate-500 flex items-center justify-center mx-auto">
+                <Check className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-white">No Pending Requests</h3>
+              <h4 className="text-sm font-bold text-white">All Caught Up!</h4>
               <p className="text-xs text-slate-400">
-                You have no incoming friend requests right now.
+                You have no pending friend requests waiting for your response.
               </p>
             </div>
           ) : (
@@ -367,15 +391,17 @@ export default function FriendsPage() {
               {pendingRequests.map((req) => (
                 <div
                   key={req.user_id}
-                  className="p-4 rounded-2xl bg-surface-100/90 border border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg"
+                  className="p-4 rounded-2xl bg-surface-100/90 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-indigo-500/30 transition-all shadow-md"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white uppercase shrink-0 shadow-md">
-                      {req.fullname ? req.fullname.charAt(0) : req.username.charAt(0)}
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-rose-500 p-0.5">
+                      <div className="w-full h-full bg-surface-200 rounded-[10px] flex items-center justify-center font-bold text-white uppercase text-xs">
+                        {req.fullname?.[0] || req.username?.[0] || "?"}
+                      </div>
                     </div>
-                    <div className="min-w-0">
+                    <div>
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-bold text-white truncate">
+                        <p className="text-sm font-bold text-white">
                           {req.fullname || req.username}
                         </p>
                         <span className="text-xs text-indigo-300 font-mono">
@@ -424,30 +450,46 @@ export default function FriendsPage() {
               Send Friend Request
             </h3>
             <p className="text-xs text-slate-400">
-              Enter the unique User ID or registered email of the user you want to connect with.
+              Enter the unique User ID (UUID) of the user you want to connect with.
+            </p>
+          </div>
+
+          {/* Current User ID Discovery Section */}
+          <div className="p-4 rounded-2xl bg-surface-50 border border-white/10 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-indigo-300 font-semibold text-xs">
+                <Sparkles className="w-4 h-4" />
+                <span>Your Shareable User ID</span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono">@{user?.username}</span>
+            </div>
+            <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-200/90 border border-white/5 font-mono text-xs text-slate-300">
+              <span className="truncate flex-1 select-all">{currentUserId || "Loading ID..."}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleCopyUserId}
+                leftIcon={isCopiedUserId ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                className="shrink-0 h-7 text-[11px] px-2.5"
+              >
+                {isCopiedUserId ? "Copied" : "Copy ID"}
+              </Button>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Give this ID to your friends so they can send you a friend request.
             </p>
           </div>
 
           <form onSubmit={handleSendFriendRequest} className="space-y-4">
             <Input
-              label="Recipient User ID"
-              placeholder="e.g. usr_9948abc or user identifier"
+              label="Recipient User ID (UUID)"
+              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
               value={receiverId}
               onChange={(e) => setReceiverId(e.target.value)}
               leftIcon={<UserPlus className="w-4 h-4" />}
               required
-              helperText="You can find your colleagues' User ID on their profile or ask them to share it."
+              helperText="Paste the exact User ID provided by your friend."
             />
-
-            <div className="p-3.5 rounded-2xl bg-surface-50 border border-white/5 space-y-2 text-xs text-slate-300">
-              <div className="flex items-center gap-2 text-indigo-300 font-semibold">
-                <Sparkles className="w-4 h-4" />
-                <span>Your Account Info</span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Share your username <strong className="text-white">@{user?.username}</strong> with friends so they can add you back.
-              </p>
-            </div>
 
             <div className="flex justify-end pt-2">
               <Button

@@ -5,9 +5,10 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { GifItem } from "@/types";
-import { formatDate, resolveMediaUrl } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
+import { getApiErrorMessage } from "@/lib/errors";
 import {
   Download,
   Share2,
@@ -21,7 +22,7 @@ import {
   Loader2,
 } from "lucide-react";
 
-export interface GifDetailModalProps {
+interface GifDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   gif: GifItem | null;
@@ -40,6 +41,8 @@ export function GifDetailModal({
 }: GifDetailModalProps) {
   const [currentGif, setCurrentGif] = useState<GifItem | null>(gif);
   const [previewMode, setPreviewMode] = useState<"gif" | "thumbnail">("gif");
+  const [gifBlobUrl, setGifBlobUrl] = useState<string | null>(null);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -48,50 +51,53 @@ export function GifDetailModal({
   useEffect(() => {
     setCurrentGif(gif);
     setPreviewMode("gif");
-
-    if (gif) {
-      if (!gif.url) {
-        api
-          .getGifDownloadUrl(gif.key)
-          .then((url) => {
-            if (url) {
-              setCurrentGif((prev) => (prev ? { ...prev, url } : null));
-            }
-          })
-          .catch(() => {});
-      }
-
-      if (!gif.thumbnail_url) {
-        api
-          .getGifThumbnailUrl(gif.key)
-          .then((thumbnail_url) => {
-            if (thumbnail_url) {
-              setCurrentGif((prev) => (prev ? { ...prev, thumbnail_url } : null));
-            }
-          })
-          .catch(() => {});
-      }
-    }
   }, [gif]);
+
+  useEffect(() => {
+    let isMounted = true;
+    let createdUrl: string | null = null;
+
+    if (!currentGif) return;
+
+    if (previewMode === "gif") {
+      api.getGifBlob(currentGif.key)
+        .then((blob) => {
+          if (isMounted) {
+            createdUrl = URL.createObjectURL(blob);
+            setGifBlobUrl(createdUrl);
+          }
+        })
+        .catch(() => {});
+    } else {
+      api.getGifThumbnailUrl(currentGif.key)
+        .then((url) => {
+          if (isMounted && url) {
+            setThumbnailUrl(url);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      isMounted = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [previewMode, currentGif]);
 
   if (!currentGif) return null;
 
-  const isPublic = currentGif.status === "public" || currentGif.is_public === true;
-  const rawUrl =
-    previewMode === "thumbnail" && currentGif.thumbnail_url
-      ? currentGif.thumbnail_url
-      : currentGif.url || currentGif.thumbnail_url || null;
-
-  const displayUrl = resolveMediaUrl(rawUrl);
+  const isPublic = Boolean(currentGif.is_public);
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+  const directGifUrl = `${base}/gifs/me/${currentGif.key}`;
+  const displayUrl = previewMode === "thumbnail" ? thumbnailUrl : gifBlobUrl;
   const hasThumb = Boolean(currentGif.thumbnail_url && currentGif.thumbnail_url.trim().length > 0);
 
   const handleCopy = async () => {
-    if (!displayUrl) {
-      toastError("Copy Failed", "No URL available to copy.");
-      return;
-    }
+    const urlToCopy = previewMode === "thumbnail" && thumbnailUrl ? thumbnailUrl : directGifUrl;
     try {
-      await navigator.clipboard.writeText(displayUrl);
+      await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
       toastSuccess(
         "Link Copied!",
@@ -106,17 +112,7 @@ export function GifDetailModal({
   const handleDownload = async () => {
     setIsDownloading(true);
     try {
-      let downloadUrl = "";
-      try {
-        downloadUrl = await api.getGifDownloadUrl(currentGif.key);
-      } catch {
-        downloadUrl = resolveMediaUrl(currentGif.url || currentGif.thumbnail_url);
-      }
-
-      if (!downloadUrl) {
-        toastError("Download Failed", "No download link available.");
-        return;
-      }
+      const downloadUrl = await api.getGifDownloadUrl(currentGif.key);
       const a = document.createElement("a");
       a.href = downloadUrl;
       a.download = `${currentGif.name || currentGif.key}.gif`;
@@ -124,11 +120,8 @@ export function GifDetailModal({
       a.click();
       document.body.removeChild(a);
       toastSuccess("Download Started", "Downloading GIF file.");
-    } catch {
-      const fallback = resolveMediaUrl(currentGif.url);
-      if (fallback) {
-        window.open(fallback, "_blank");
-      }
+    } catch (err: any) {
+      toastError("Download Failed", getApiErrorMessage(err, "Could not generate download link."));
     } finally {
       setIsDownloading(false);
     }

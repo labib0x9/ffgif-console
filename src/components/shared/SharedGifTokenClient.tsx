@@ -21,27 +21,55 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { SharedGifTokenResponse } from "@/types";
+import { PublicShareDetails } from "@/types";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { formatDate, getRemainingTime, isExpired } from "@/lib/utils";
+import { formatDate, getRemainingTime, isExpired, resolveMediaUrl } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/errors";
 
 export function SharedGifTokenClient({ initialToken }: { initialToken?: string }) {
   const params = useParams();
-  const token =
-    initialToken ||
-    (typeof params?.token === "string"
+  const rawParamToken =
+    typeof params?.token === "string"
       ? params.token
       : Array.isArray(params?.token)
       ? params.token[0]
-      : "");
+      : initialToken;
+
+  const [token, setToken] = useState<string>(() => {
+    if (rawParamToken && rawParamToken !== "preview") return rawParamToken;
+    if (typeof window !== "undefined") {
+      const match = window.location.pathname.match(/\/s\/([^/?#]+)/);
+      if (match && match[1] && match[1] !== "preview") {
+        return decodeURIComponent(match[1]);
+      }
+      const searchParams = new URLSearchParams(window.location.search);
+      const qToken = searchParams.get("token");
+      if (qToken) return qToken;
+    }
+    return rawParamToken || "";
+  });
+
+  useEffect(() => {
+    if (rawParamToken && rawParamToken !== "preview") {
+      setToken(rawParamToken);
+    } else if (typeof window !== "undefined") {
+      const match = window.location.pathname.match(/\/s\/([^/?#]+)/);
+      if (match && match[1] && match[1] !== "preview") {
+        setToken(decodeURIComponent(match[1]));
+      } else {
+        const searchParams = new URLSearchParams(window.location.search);
+        const qToken = searchParams.get("token");
+        if (qToken) setToken(qToken);
+      }
+    }
+  }, [rawParamToken]);
 
   const { isAuthenticated } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
 
-  const [gif, setGif] = useState<SharedGifTokenResponse | null>(null);
+  const [gif, setGif] = useState<PublicShareDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -61,7 +89,7 @@ export function SharedGifTokenClient({ initialToken }: { initialToken?: string }
     setErrorCode(null);
 
     try {
-      const data = await api.getSharedGifByToken(token);
+      const data = await api.getPublicShareByToken(token);
       setGif(data);
     } catch (err: any) {
       const code = err?.error_code || (err?.status === 404 ? "SHARE_NOT_FOUND" : "ERROR");
@@ -98,12 +126,7 @@ export function SharedGifTokenClient({ initialToken }: { initialToken?: string }
     if (!gif || !token) return;
     setIsDownloading(true);
     try {
-      let downloadUrl = "";
-      try {
-        downloadUrl = await api.getPublicShareDownload(token);
-      } catch {
-        downloadUrl = gif.url || gif.thumbnail_url || "";
-      }
+      const downloadUrl = await api.getPublicShareDownload(token);
 
       if (!downloadUrl) {
         toastError("Download Failed", "No direct GIF download link available.");
@@ -118,19 +141,16 @@ export function SharedGifTokenClient({ initialToken }: { initialToken?: string }
       document.body.removeChild(a);
 
       toastSuccess("Download Started", "Your shared GIF is downloading.");
-    } catch {
-      if (gif?.url) {
-        window.open(gif.url, "_blank");
-      }
+    } catch (err: any) {
+      toastError("Download Failed", getApiErrorMessage(err, "Could not download shared GIF."));
     } finally {
       setIsDownloading(false);
     }
   };
 
   const rawDisplayUrl =
-    previewMode === "thumbnail" && gif?.thumbnail_url
-      ? gif.thumbnail_url
-      : gif?.url || gif?.thumbnail_url;
+    previewMode === "thumbnail" ? gif?.thumbnail_url : gif?.url;
+  const displayUrl = resolveMediaUrl(rawDisplayUrl);
 
   const expired = gif?.expires_at ? isExpired(gif.expires_at) : false;
   const remainingText = gif?.expires_at ? getRemainingTime(gif.expires_at) : null;
@@ -294,10 +314,10 @@ export function SharedGifTokenClient({ initialToken }: { initialToken?: string }
 
             {/* Media Player Screen */}
             <div className="relative aspect-video max-h-[500px] w-full rounded-2xl overflow-hidden bg-black/95 border border-white/10 shadow-inner flex items-center justify-center p-2">
-              {rawDisplayUrl ? (
+              {displayUrl ? (
                 <img
-                  key={rawDisplayUrl}
-                  src={rawDisplayUrl}
+                  key={displayUrl}
+                  src={displayUrl}
                   alt={gif.name || gif.gif_key}
                   className="max-h-full max-w-full object-contain rounded-lg shadow-2xl animate-in fade-in duration-200"
                 />

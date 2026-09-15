@@ -39,8 +39,10 @@ export default function StudioPage() {
   // Final Output
   const [convertedGif, setConvertedGif] = useState<GifItem | null>(null);
 
-  const { refreshQuota } = useAuth();
+  const { quota, refreshQuota } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
+
+  const isQuotaExceeded = Boolean(quota && quota.gif_limit > 0 && quota.gif_count >= quota.gif_limit);
 
   const handleVideoReady = (data: {
     uploadKey: string;
@@ -58,6 +60,11 @@ export default function StudioPage() {
   const handleStartConversion = async () => {
     if (!videoData) return;
 
+    if (isQuotaExceeded) {
+      toastError("Quota Exceeded", "You have reached your GIF generation limit. Please delete older GIFs in your Library to create new ones.");
+      return;
+    }
+
     if (endTime <= startTime) {
       toastError("Invalid Range", "End time must be greater than start time.");
       return;
@@ -71,7 +78,7 @@ export default function StudioPage() {
 
     try {
       // Step 1: Submit conversion job to POST /jobs (202 Accepted)
-      const job = await api.convert({
+      const job = await api.createConversionJob({
         upload_key: videoData.uploadKey,
         start_time: startTime,
         end_time: endTime,
@@ -95,38 +102,13 @@ export default function StudioPage() {
 
       if (result.status === "completed" || result.status === "done") {
         setConversionStatus("done");
-        setConversionProgress(100);
-
-        const gifKey = result.gif_id || job.job_id;
+        const gifKey = result.gif_id;
+        if (!gifKey) {
+          throw new Error("Conversion completed but no gif_id was returned.");
+        }
 
         // Step 3: Fetch final GIF details
-        let finalItem: GifItem;
-        try {
-          finalItem = await api.getGif(gifKey);
-          if (!finalItem.url) {
-            const dl = await api.getDownloadUrl(gifKey);
-            finalItem.url = dl.url;
-          }
-        } catch {
-          try {
-            const dl = await api.getDownloadUrl(gifKey);
-            finalItem = {
-              key: gifKey,
-              name: `${videoData.filename.replace(/\.[^/.]+$/, "")}.gif`,
-              status: "public",
-              url: dl.url,
-              created_at: new Date().toISOString(),
-            };
-          } catch {
-            finalItem = {
-              key: gifKey,
-              name: `${videoData.filename.replace(/\.[^/.]+$/, "")}.gif`,
-              status: "public",
-              url: "",
-              created_at: new Date().toISOString(),
-            };
-          }
-        }
+        const { gif: finalItem } = await api.getGifByKey(gifKey);
 
         // Refresh quota in background
         refreshQuota();
@@ -189,7 +171,6 @@ export default function StudioPage() {
         <div className="space-y-6">
           <VideoTrimmer
             streamUrl={videoData.streamUrl}
-            filename={videoData.filename}
             duration={videoData.duration}
             startTime={startTime}
             endTime={endTime}
@@ -206,6 +187,7 @@ export default function StudioPage() {
             onLoopChange={setLoop}
             onConvert={handleStartConversion}
             isConverting={isConvertingModalOpen}
+            isQuotaExceeded={isQuotaExceeded}
           />
         </div>
       )}

@@ -7,7 +7,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { ConversionStatus } from "@/types";
 import { Flame, CheckCircle2 } from "lucide-react";
 
-export interface ConvertingModalProps {
+interface ConvertingModalProps {
   isOpen: boolean;
   status: ConversionStatus;
   progress?: number;

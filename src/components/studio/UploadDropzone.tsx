@@ -8,13 +8,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { formatBytes, formatDuration, extractStreamingKey } from "@/lib/utils";
+import { formatBytes, formatDuration } from "@/lib/utils";
 import { api, MAX_UPLOAD_BYTES } from "@/lib/api";
 import { LastUploadMetadata } from "@/types";
 import { useToast } from "@/context/ToastContext";
 import { getApiErrorMessage } from "@/lib/errors";
 
-export interface UploadDropzoneProps {
+interface UploadDropzoneProps {
   onVideoReady: (videoData: {
     uploadKey: string;
     filename: string;
@@ -77,32 +77,23 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
     setProcessingStatus("Generating secure upload URL...");
 
     try {
-      const presigned = await api.createUpload(file.name);
+      const presigned = await api.requestUploadSlot(file.name);
       const uploadKey = presigned.key;
 
       // Step 2: Direct-to-MinIO PUT upload with progress tracking
       setProcessingStatus("Uploading video directly to storage...");
-      await api.uploadToPresignedUrl(presigned.upload_url, file, (percent) => {
+      await api.directUploadToMinIO(presigned.upload_url, file, (percent) => {
         setUploadProgress(percent);
       });
 
-      // Step 3: Poll status until "ok"
+      // Step 3: Poll status until ready
       setProcessingStatus("Processing & indexing video...");
-      const statusRes = await api.pollUploadStatus(uploadKey);
+      await api.pollUploadStatus(uploadKey);
 
-      // Extract streaming key from status response / Location header (used for conversion)
-      const streamingKey =
-        statusRes?.stream_key ||
-        statusRes?.streaming_key ||
-        extractStreamingKey(statusRes?.location, uploadKey);
-
-      // Step 4: Retrieve stream URL via Location header or fallback to streamingKey
+      // Step 4: Retrieve stream URL
       let streamUrl = "";
       try {
-        const streamRes = statusRes?.location
-          ? await api.getStreamFromLocation(statusRes.location)
-          : await api.getStreamUrl(streamingKey);
-        streamUrl = streamRes.url;
+        streamUrl = await api.getVideoStreamUrl(uploadKey);
       } catch {
         streamUrl = URL.createObjectURL(file);
       }
@@ -115,7 +106,7 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
         const duration = tempVideo.duration || 10;
         toastSuccess("Video Ready!", `${file.name} uploaded successfully.`);
         onVideoReady({
-          uploadKey: streamingKey,
+          uploadKey,
           filename: file.name,
           streamUrl: streamUrl || tempVideo.src,
           duration,
@@ -125,7 +116,7 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
       tempVideo.onerror = () => {
         // Fallback default duration
         onVideoReady({
-          uploadKey: streamingKey,
+          uploadKey,
           filename: file.name,
           streamUrl: streamUrl || URL.createObjectURL(file),
           duration: 15,
@@ -143,19 +134,12 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
     if (!lastUpload) return;
     setIsLoadingLast(true);
     try {
-      const streamingKey =
-        lastUpload.stream_key ||
-        lastUpload.streaming_key ||
-        extractStreamingKey(lastUpload.location, lastUpload.key);
-
-      const streamRes = lastUpload.location
-        ? await api.getStreamFromLocation(lastUpload.location)
-        : await api.getStreamUrl(streamingKey);
+      const streamUrl = await api.getVideoStreamUrl(lastUpload.key);
       toastSuccess("Video Loaded", `Loaded last session video: ${lastUpload.filename}`);
       onVideoReady({
-        uploadKey: streamingKey,
+        uploadKey: lastUpload.key,
         filename: lastUpload.filename,
-        streamUrl: streamRes.url,
+        streamUrl,
         duration: lastUpload.duration_sec || 10,
       });
     } catch (err: any) {

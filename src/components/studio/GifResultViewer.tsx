@@ -13,6 +13,8 @@ import {
   RotateCcw,
   Sparkles,
   Loader2,
+  Film,
+  Image as ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -23,7 +25,7 @@ import { ShareModal } from "@/components/library/ShareModal";
 
 import { getApiErrorMessage, isPreconditionError } from "@/lib/errors";
 
-export interface GifResultViewerProps {
+interface GifResultViewerProps {
   gif: GifItem;
   onReset: () => void;
   onUpdateGif?: (updated: GifItem) => void;
@@ -31,46 +33,71 @@ export interface GifResultViewerProps {
 
 export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerProps) {
   const [currentGif, setCurrentGif] = useState<GifItem>(gif);
+  const [previewMode, setPreviewMode] = useState<"gif" | "thumbnail">("gif");
+  const [gifBlobUrl, setGifBlobUrl] = useState<string | null>(null);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const [isLoadingMedia, setIsLoadingMedia] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isTogglingVisibility, setIsTogglingVisibility] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isSaved, setIsSaved] = useState(gif.persist || false);
+  const [isSaved, setIsSaved] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [isImageLoaded, setIsImageLoaded] = useState(false);
 
   const { success: toastSuccess, error: toastError } = useToast();
 
-  // If direct GIF URL is missing on mount, resolve via download URL
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+  const directGifUrl = `${base}/gifs/me/${currentGif.key}`;
+
   useEffect(() => {
-    if (!currentGif.url || currentGif.url.trim() === "") {
-      api
-        .getDownloadUrl(currentGif.key)
-        .then((res) => {
-          if (res?.url) {
-            setCurrentGif((prev) => {
-              const updated = { ...prev, url: res.url };
-              onUpdateGif?.(updated);
-              return updated;
-            });
-          }
-        })
-        .catch(() => {
-          // Fallback
-        });
-    }
-  }, [currentGif.key, currentGif.url, onUpdateGif]);
+    let isMounted = true;
+    let createdUrl: string | null = null;
+    setIsLoadingMedia(true);
+    setIsImageLoaded(false);
+
+    // 1. Fetch authenticated GIF binary data with Authorization header
+    api.getGifBlob(currentGif.key)
+      .then((blob) => {
+        if (isMounted) {
+          createdUrl = URL.createObjectURL(blob);
+          setGifBlobUrl(createdUrl);
+          setIsLoadingMedia(false);
+        }
+      })
+      .catch((err) => {
+        if (isMounted) {
+          setIsLoadingMedia(false);
+          toastError("Playback Error", getApiErrorMessage(err, "Could not load GIF playback."));
+        }
+      });
+
+    // 2. Fetch presigned thumbnail URL from MinIO (GET /gifs/me/{key}/thumbnail)
+    api.getGifThumbnailUrl(currentGif.key)
+      .then((url) => {
+        if (isMounted && url) {
+          setThumbnailUrl(url);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [currentGif.key, toastError]);
 
   const handleCopyLink = async () => {
     try {
-      const urlToCopy = currentGif.url || "";
-      if (!urlToCopy) {
-        toastError("No URL Available", "GIF link is not ready yet.");
-        return;
-      }
+      const urlToCopy = previewMode === "thumbnail" && thumbnailUrl ? thumbnailUrl : directGifUrl;
       await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
-      toastSuccess("Link Copied!", "Direct GIF URL copied to clipboard.");
+      toastSuccess(
+        "Link Copied!",
+        previewMode === "thumbnail" ? "Direct thumbnail URL copied." : "Direct GIF URL copied."
+      );
       setTimeout(() => setIsCopied(false), 2000);
     } catch {
       toastError("Copy Failed", "Could not copy link to clipboard.");
@@ -80,8 +107,7 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
   const handleDownload = async () => {
     setIsDownloading(true);
     try {
-      const downloadData = await api.getDownloadUrl(currentGif.key);
-      const downloadUrl = downloadData.url || currentGif.url;
+      const downloadUrl = await api.getGifDownloadUrl(currentGif.key);
 
       if (!downloadUrl) {
         toastError("Download Failed", "No download URL available.");
@@ -97,30 +123,28 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
       document.body.removeChild(a);
 
       toastSuccess("Download Started", "Your GIF is downloading now.");
-    } catch {
-      if (currentGif.url) {
-        window.open(currentGif.url, "_blank");
-      }
+    } catch (err: any) {
+      toastError("Download Failed", getApiErrorMessage(err, "Could not generate download URL."));
     } finally {
       setIsDownloading(false);
     }
   };
 
   const handleToggleVisibility = async () => {
-    const nextStatus = currentGif.status === "public" ? "private" : "public";
+    const nextIsPublic = !currentGif.is_public;
     const ifMatch = currentGif.updated_at || currentGif.etag;
     setIsTogglingVisibility(true);
     try {
-      await api.updateGifVisibility(currentGif.key, { status: nextStatus }, ifMatch);
-      const updated = { ...currentGif, status: nextStatus };
+      await api.updateGif(currentGif.key, { is_public: nextIsPublic }, ifMatch);
+      const updated = { ...currentGif, is_public: nextIsPublic };
       setCurrentGif(updated);
       onUpdateGif?.(updated);
-      toastSuccess("Visibility Updated", `GIF is now ${nextStatus}.`);
+      toastSuccess("Visibility Updated", `GIF is now ${nextIsPublic ? "public" : "private"}.`);
     } catch (err: any) {
       if (isPreconditionError(err)) {
         toastError("Conflict (412)", "GIF was modified in another session. Re-fetching latest details.");
         try {
-          const fresh = await api.getGif(currentGif.key);
+          const { gif: fresh } = await api.getGifByKey(currentGif.key);
           if (fresh) {
             setCurrentGif(fresh);
             onUpdateGif?.(fresh);
@@ -138,37 +162,20 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
 
   const handleSaveToLibrary = async () => {
     if (isSaved) return;
-    const ifMatch = currentGif.updated_at || currentGif.etag;
     setIsSaving(true);
     try {
-      await api.saveRecentGif(currentGif.key, ifMatch);
+      await api.saveRecentGif(currentGif.key);
       setIsSaved(true);
-      const updated = { ...currentGif, persist: true };
-      setCurrentGif(updated);
-      onUpdateGif?.(updated);
       toastSuccess("Saved to Library", "This GIF is now permanently stored in your library.");
     } catch (err: any) {
-      if (isPreconditionError(err)) {
-        toastError("Conflict (412)", "GIF was modified in another session. Re-fetching latest details.");
-        try {
-          const fresh = await api.getGif(currentGif.key);
-          if (fresh) {
-            setCurrentGif(fresh);
-            onUpdateGif?.(fresh);
-          }
-        } catch {
-          // ignore
-        }
-      } else {
-        toastError("Save Failed", getApiErrorMessage(err, "Could not save to library."));
-      }
+      toastError("Save Failed", getApiErrorMessage(err, "Could not save to library."));
     } finally {
       setIsSaving(false);
     }
   };
 
-  const isPublic = currentGif.status === "public";
-  const displayGifSrc = currentGif.url && currentGif.url.trim().length > 0 ? currentGif.url : null;
+  const isPublic = Boolean(currentGif.is_public);
+  const displaySrc = previewMode === "thumbnail" ? thumbnailUrl : gifBlobUrl;
 
   return (
     <div className="rounded-3xl bg-surface-100/90 border border-white/10 p-6 shadow-2xl backdrop-blur-xl space-y-6 animate-in fade-in zoom-in-95 duration-300">
@@ -193,22 +200,53 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onReset}
-          leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
-        >
-          Create Another GIF
-        </Button>
+        <div className="flex items-center gap-3">
+          {thumbnailUrl && (
+            <div className="flex items-center p-1 rounded-xl bg-surface-50 border border-white/5 text-xs">
+              <button
+                type="button"
+                onClick={() => setPreviewMode("gif")}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                  previewMode === "gif"
+                    ? "bg-indigo-600 text-white shadow-md"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Film className="w-3 h-3" />
+                <span>GIF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode("thumbnail")}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                  previewMode === "thumbnail"
+                    ? "bg-indigo-600 text-white shadow-md"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <ImageIcon className="w-3 h-3" />
+                <span>Thumb</span>
+              </button>
+            </div>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onReset}
+            leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+          >
+            Create Another GIF
+          </Button>
+        </div>
       </div>
 
       {/* Main GIF Playback Screen */}
       <div className="relative aspect-video max-h-[480px] w-full rounded-2xl overflow-hidden bg-black/90 border border-white/10 shadow-inner flex items-center justify-center p-2">
-        {displayGifSrc ? (
+        {displaySrc ? (
           <img
-            key={displayGifSrc}
-            src={displayGifSrc}
+            key={displaySrc}
+            src={displaySrc}
             alt={currentGif.name || "Converted GIF"}
             onLoad={() => setIsImageLoaded(true)}
             className={`max-h-full max-w-full object-contain rounded-lg shadow-2xl transition-opacity duration-300 ${
@@ -218,12 +256,14 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
         ) : (
           <div className="flex flex-col items-center justify-center gap-3 p-8 text-slate-400">
             <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
-            <span className="text-xs font-medium">Loading converted GIF...</span>
+            <span className="text-xs font-medium">
+              {isLoadingMedia ? "Loading converted GIF with auth..." : "No media preview available"}
+            </span>
           </div>
         )}
 
         {/* Floating Quick Copy Link Pill */}
-        {displayGifSrc && (
+        {displaySrc && (
           <div className="absolute top-4 right-4">
             <button
               onClick={handleCopyLink}
@@ -299,3 +339,4 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
     </div>
   );
 }
+

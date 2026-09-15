@@ -11,12 +11,10 @@ import type {
   GifItem,
   GifListResponse,
   GifUpdateRequest,
-  AccountShareRequest,
   TokenShareRequest,
   TokenShareResponse,
   PublicShareDetails,
   SharedGifRecord,
-  FriendRequest,
   Friendship,
   FriendUser,
   ApiError,
@@ -24,29 +22,17 @@ import type {
   ChangePasswordPayload,
   ResetPasswordPayload,
   LastUploadMetadata,
-  ConvertPayload,
 } from "@/types";
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
 
-export const BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL !== undefined
-    ? process.env.NEXT_PUBLIC_API_URL
-    : process.env.NEXT_PUBLIC_API_BASE_URL !== undefined
-      ? process.env.NEXT_PUBLIC_API_BASE_URL
-      : process.env.NODE_ENV === "development"
-        ? "http://127.0.0.1:8080"
-        : "";
+const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "";
 
 let globalAuthToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
   globalAuthToken = token;
   api.setToken(token);
-}
-
-export function getAuthToken(): string | null {
-  return globalAuthToken;
 }
 
 function generateRequestId(): string {
@@ -56,13 +42,13 @@ function generateRequestId(): string {
   return "req-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 9);
 }
 
-export interface RequestOptions extends RequestInit {
+interface RequestOptions extends RequestInit {
   authed?: boolean;
   ifMatch?: string;
   skipUnauthorizedEvent?: boolean;
 }
 
-export class ApiClient {
+class ApiClient {
   private token: string | null = null;
 
   setToken(token: string | null) {
@@ -178,8 +164,7 @@ export class ApiClient {
             ? "Validation Failed: Please verify your form inputs."
             : res.statusText || "An unexpected server error occurred.";
 
-      const errorMessage =
-        parsedErr?.error || parsedErr?.message || defaultMsg;
+      const errorMessage = parsedErr?.message || defaultMsg;
       const errorCode =
         parsedErr?.error_code ||
         (res.status === 412
@@ -256,24 +241,12 @@ export class ApiClient {
     });
   }
 
-  // Alias for backward compatibility
-  async verify(token: string): Promise<string> {
-    await this.verifyEmail(token);
-    return "ok";
-  }
-
   async resendVerification(email: string): Promise<void> {
     await this.request<void>("/auth/verify/resend", {
       method: "POST",
       body: JSON.stringify({ email }),
       authed: false,
     });
-  }
-
-  // Alias for backward compatibility
-  async resendVerify(email: string): Promise<string> {
-    await this.resendVerification(email);
-    return "ok";
   }
 
   async login(
@@ -355,7 +328,7 @@ export class ApiClient {
   // User & Quota Endpoints
   // ==========================================
   async getProfile(): Promise<{ profile: UserProfile; etag: string }> {
-    const res = await this.request<UserProfile>("/users/profile/me");
+    const res = await this.request<UserProfile>("/users/me/profile");
     const etag = res.headers.get("ETag") || res.data?.updated_at || "";
     return { profile: res.data, etag };
   }
@@ -368,7 +341,7 @@ export class ApiClient {
     if (etag) {
       headers["If-Match"] = etag.replace(/^"|"$/g, "");
     }
-    const res = await this.request<UserProfile>("/users/profile/me", {
+    const res = await this.request<UserProfile>("/users/me/profile", {
       method: "PATCH",
       headers,
       ifMatch: etag,
@@ -401,7 +374,7 @@ export class ApiClient {
             confirm_password: confirmPassword || "",
           };
 
-    await this.request<void>("/users/change-password", {
+    await this.request<void>("/users/me/change-password", {
       method: "PATCH",
       body: JSON.stringify(payload),
       skipUnauthorizedEvent: true,
@@ -424,11 +397,6 @@ export class ApiClient {
       body: JSON.stringify({ filename }),
     });
     return res.data;
-  }
-
-  // Alias for backward compatibility
-  async createUpload(filename: string): Promise<PresignedUploadResponse> {
-    return this.requestUploadSlot(filename);
   }
 
   async directUploadToMinIO(
@@ -476,15 +444,6 @@ export class ApiClient {
     });
   }
 
-  // Alias for backward compatibility
-  async uploadToPresignedUrl(
-    uploadUrl: string,
-    file: File,
-    onProgress?: (progressPercent: number) => void
-  ): Promise<void> {
-    return this.directUploadToMinIO(uploadUrl, file, onProgress);
-  }
-
   async getUploadStatus(key: string): Promise<UploadStatusResponse> {
     const res = await this.request<UploadStatusResponse>(
       `/uploads/${encodeURIComponent(key)}/status`
@@ -497,22 +456,6 @@ export class ApiClient {
       `/uploads/${encodeURIComponent(key)}/stream`
     );
     return res.data.url;
-  }
-
-  // Alias for backward compatibility
-  async getStreamUrl(keyOrPath: string): Promise<{ url: string; expires_in?: number }> {
-    const path =
-      keyOrPath.startsWith("/") ||
-      keyOrPath.startsWith("http://") ||
-      keyOrPath.startsWith("https://")
-        ? keyOrPath
-        : `/uploads/${encodeURIComponent(keyOrPath)}/stream`;
-    const res = await this.request<{ url: string; expires_in?: number }>(path);
-    return res.data;
-  }
-
-  async getStreamFromLocation(locationPath: string): Promise<{ url: string; expires_in?: number }> {
-    return this.getStreamUrl(locationPath);
   }
 
   async getLastUpload(): Promise<LastUploadMetadata> {
@@ -528,30 +471,11 @@ export class ApiClient {
     return res.data;
   }
 
-  // Alias for backward compatibility
-  async convert(payload: ConvertPayload): Promise<ConversionJobResponse> {
-    const key = payload.stream_key || payload.upload_key;
-    const body: ConversionJobRequest = {
-      upload_key: key,
-      start_time: payload.start_time,
-      end_time: payload.end_time,
-      width: payload.width,
-      fps: payload.fps,
-      loop: payload.loop,
-    };
-    return this.createConversionJob(body);
-  }
-
   async getJobStatus(jobId: string): Promise<ConversionJobStatus> {
     const res = await this.request<ConversionJobStatus>(
       `/jobs/${encodeURIComponent(jobId)}/status`
     );
     return res.data;
-  }
-
-  // Alias for backward compatibility
-  async getConvertStatus(jobId: string): Promise<ConversionJobStatus> {
-    return this.getJobStatus(jobId);
   }
 
   async pollUploadStatus(
@@ -667,13 +591,6 @@ export class ApiClient {
     return res.data;
   }
 
-  // Alias for backward compatibility
-  async listGifs(status?: "all" | "public" | "private" | string): Promise<GifListResponse | GifItem[]> {
-    const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await this.request<GifListResponse | GifItem[]>(`/gifs/me${query}`);
-    return res.data;
-  }
-
   async getUserGifs(userId: string): Promise<GifItem[]> {
     const res = await this.request<GifItem[]>(`/gifs/user/${encodeURIComponent(userId)}`);
     return res.data;
@@ -688,12 +605,6 @@ export class ApiClient {
     const res = await this.request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`);
     const etag = res.headers.get("ETag") || res.data?.updated_at || "";
     return { gif: res.data, etag };
-  }
-
-  // Alias for backward compatibility
-  async getGif(key: string): Promise<GifItem> {
-    const res = await this.getGifByKey(key);
-    return res.gif;
   }
 
   async updateGif(
@@ -714,13 +625,12 @@ export class ApiClient {
     return res.data;
   }
 
-  // Alias for backward compatibility
   async updateGifVisibility(
     key: string,
-    patch: { status: "public" | "private" | string } | GifUpdateRequest,
+    is_public: boolean,
     etag?: string
   ): Promise<GifItem> {
-    return this.updateGif(key, patch, etag);
+    return this.updateGif(key, { is_public }, etag);
   }
 
   async deleteGif(key: string): Promise<void> {
@@ -730,41 +640,56 @@ export class ApiClient {
   }
 
   async getGifDownloadUrl(key: string): Promise<string> {
-    const res = await this.request<{ url?: string; download_url?: string } | string>(
+    const res = await this.request<{ url: string }>(
       `/gifs/me/${encodeURIComponent(key)}/download`
     );
-    if (typeof res.data === "string") return res.data;
-    return res.data?.url || res.data?.download_url || "";
-  }
-
-  // Alias for backward compatibility
-  async getDownloadUrl(key: string): Promise<{ url: string }> {
-    const url = await this.getGifDownloadUrl(key);
-    return { url };
+    return res.data.url;
   }
 
   async getGifThumbnailUrl(key: string): Promise<string> {
-    const res = await this.request<{ url?: string; thumbnail?: string } | string>(
+    const res = await this.request<{ thumbnail: string }>(
       `/gifs/me/${encodeURIComponent(key)}/thumbnail`
     );
-    if (typeof res.data === "string") return res.data;
-    return res.data?.url || res.data?.thumbnail || "";
+    return res.data.thumbnail;
   }
 
-  // Alias for backward compatibility
-  async getGifThumbnail(key: string): Promise<{ thumbnail: string; url: string }> {
-    const url = await this.getGifThumbnailUrl(key);
-    return { thumbnail: url, url };
-  }
-
-  async saveRecentGif(key: string, etag?: string): Promise<void> {
-    try {
-      await this.updateGif(key, { persist: true }, etag);
-    } catch {
-      await this.request<void>(`/gifs/me/recents/${encodeURIComponent(key)}/save`, {
-        method: "POST",
-      });
+  async getGifBlob(key: string): Promise<Blob> {
+    const activeToken = this.token || globalAuthToken;
+    const headers: Record<string, string> = {
+      "X-Request-Id": generateRequestId(),
+    };
+    if (activeToken) {
+      headers["Authorization"] = `Bearer ${activeToken}`;
     }
+    const endpoint = `/gifs/me/${encodeURIComponent(key)}`;
+    const requestUrl = `${BASE_URL}${endpoint}`;
+    const res = await fetch(requestUrl, {
+      method: "GET",
+      headers,
+    });
+    if (!res.ok) {
+      let msg = "Failed to fetch GIF media.";
+      try {
+        const text = await res.text();
+        const json = JSON.parse(text);
+        if (json.message) msg = json.message;
+      } catch {
+        // ignore
+      }
+      throw {
+        status: res.status,
+        code: res.status,
+        message: msg,
+        error: msg,
+      };
+    }
+    return res.blob();
+  }
+
+  async saveRecentGif(key: string): Promise<void> {
+    await this.request<void>(`/gifs/me/recents/${encodeURIComponent(key)}/save`, {
+      method: "POST",
+    });
   }
 
   // ==========================================
@@ -785,11 +710,6 @@ export class ApiClient {
     });
   }
 
-  // Alias for backward compatibility
-  async shareGif(key: string, payload: AccountShareRequest): Promise<void> {
-    return this.shareWithAccount(key, payload.shared_with, payload.expire_at);
-  }
-
   async listSharedGifs(): Promise<SharedGifRecord[]> {
     const res = await this.request<SharedGifRecord[]>("/gifs/me/shares");
     return res.data;
@@ -807,23 +727,13 @@ export class ApiClient {
   async createPublicShareToken(data: TokenShareRequest): Promise<TokenShareResponse> {
     const res = await this.request<TokenShareResponse>("/s", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        gif_key: data.gif_key,
+        email: data.email,
+        expire_at: data.expire_at,
+      }),
     });
     return res.data;
-  }
-
-  // Alias for backward compatibility
-  async createShareToken(payload: {
-    gif_key: string;
-    email?: string;
-    shared_with_email?: string;
-    expire_at: string;
-  }): Promise<TokenShareResponse> {
-    return this.createPublicShareToken({
-      gif_key: payload.gif_key,
-      shared_with_email: payload.shared_with_email || payload.email || "",
-      expire_at: payload.expire_at,
-    });
   }
 
   async getPublicShareByToken(token: string): Promise<PublicShareDetails> {
@@ -831,11 +741,6 @@ export class ApiClient {
       authed: false,
     });
     return res.data;
-  }
-
-  // Alias for backward compatibility
-  async getSharedGifByToken(token: string): Promise<PublicShareDetails> {
-    return this.getPublicShareByToken(token);
   }
 
   async getPublicShareDownload(token: string): Promise<string> {
@@ -851,10 +756,10 @@ export class ApiClient {
   // ==========================================
   // Friendship APIs (Social Features)
   // ==========================================
-  async sendFriendRequest(receiverId: string): Promise<Friendship> {
+  async sendFriendRequest(addresseeId: string): Promise<Friendship> {
     const res = await this.request<Friendship>("/friends/requests", {
       method: "POST",
-      body: JSON.stringify({ receiver_id: receiverId }),
+      body: JSON.stringify({ addressee_id: addresseeId }),
     });
     return res.data;
   }
@@ -896,4 +801,3 @@ export class ApiClient {
 }
 
 export const api = new ApiClient();
-export default api;

@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { Flame } from "lucide-react";
 
-export interface AuthCardProps {
+interface AuthCardProps {
   title: string;
   subtitle: string;
   children: React.ReactNode;

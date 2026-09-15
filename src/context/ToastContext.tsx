@@ -4,9 +4,9 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from "lucide-react";
 import { RateLimitInfo } from "@/types";
 
-export type ToastType = "success" | "error" | "info" | "warning";
+type ToastType = "success" | "error" | "info" | "warning";
 
-export interface ToastItem {
+interface ToastItem {
   id: string;
   type: ToastType;
   title: string;
@@ -35,7 +35,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const addToast = useCallback(
     ({ type, title, description, duration = 4000 }: Omit<ToastItem, "id">) => {
-      const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      const id = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       const newToast: ToastItem = { id, type, title, description, duration };
 
       setToasts((prev) => [...prev.slice(-4), newToast]);
@@ -143,6 +143,4 @@ export function useToast() {
   }
   return context;
 }
-
-export default ToastProvider;
 

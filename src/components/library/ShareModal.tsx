@@ -27,7 +27,7 @@ import { useToast } from "@/context/ToastContext";
 import { FriendUser } from "@/types";
 import { getApiErrorMessage } from "@/lib/errors";
 
-export interface ShareModalProps {
+interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   gifKey: string;
@@ -200,7 +200,7 @@ export function ShareModal({
       const expire_at = calculateExpiryIso();
       const res = await api.createPublicShareToken({
         gif_key: gifKey,
-        shared_with_email: trimmedEmail,
+        email: trimmedEmail,
         expire_at,
       });
 

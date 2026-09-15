@@ -5,7 +5,7 @@ import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { AlertTriangle } from "lucide-react";
 
-export interface ConfirmModalProps {
+interface ConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;

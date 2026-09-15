@@ -15,9 +15,10 @@ import { getApiErrorMessage } from "@/lib/errors";
 function VerifyContent() {
   const searchParams = useSearchParams();
   const tokenFromUrl = searchParams.get("token") || "";
+  const emailFromUrl = searchParams.get("email") || "";
 
   const [token, setToken] = useState(tokenFromUrl);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(emailFromUrl);
   const [status, setStatus] = useState<"idle" | "verifying" | "success" | "error">(
     tokenFromUrl ? "verifying" : "idle"
   );
@@ -33,7 +34,7 @@ function VerifyContent() {
       setErrorMessage(null);
 
       try {
-        await api.verify(tokenToUse);
+        await api.verifyEmail(tokenToUse);
         setStatus("success");
         toastSuccess("Account Verified!", "You can now sign in with your credentials.");
       } catch (err: any) {
@@ -61,7 +62,7 @@ function VerifyContent() {
 
     setIsResending(true);
     try {
-      await api.resendVerify(email);
+      await api.resendVerification(email);
       toastSuccess("Verification Email Dispatched (202)", "Please check your inbox for the activation link.");
     } catch (err: any) {
       toastError("Resend Failed", getApiErrorMessage(err, "Could not send verification email."));

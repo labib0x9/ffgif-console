@@ -14,23 +14,26 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
-import { SharedGifItem } from "@/types";
+import { SharedGifRecord } from "@/types";
 import { api } from "@/lib/api";
-import { formatDate, getRemainingTime, isExpired } from "@/lib/utils";
+import { formatDate, getRemainingTime, isExpired, resolveMediaUrl } from "@/lib/utils";
 import { useToast } from "@/context/ToastContext";
-
+import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/errors";
 
-export default function SharedHubPage() {
-  const [sharedGifs, setSharedGifs] = useState<SharedGifItem[]>([]);
+export default function SharedPage() {
+  const { user, quota } = useAuth();
+  const [sharedGifs, setSharedGifs] = useState<SharedGifRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Revoke state
-  const [revokeItem, setRevokeItem] = useState<SharedGifItem | null>(null);
+  const [revokeItem, setRevokeItem] = useState<SharedGifRecord | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
 
   const { success: toastSuccess, error: toastError } = useToast();
+
+  const currentUserId = user?.id || quota?.user_id;
 
   const fetchShared = useCallback(async () => {
     setIsLoading(true);
@@ -132,6 +135,13 @@ export default function SharedHubPage() {
           {sharedGifs.map((item) => {
             const expired = isExpired(item.expires_at);
             const remaining = getRemainingTime(item.expires_at);
+            const isOwner = Boolean(
+              currentUserId &&
+              item.owner_id &&
+              (item.owner_id === currentUserId ||
+                (user && item.owner_id === user.username) ||
+                (user && item.owner_id === user.email))
+            );
 
             return (
               <div
@@ -140,23 +150,28 @@ export default function SharedHubPage() {
               >
                 {/* Media Preview */}
                 <div className="relative aspect-video w-full bg-black/80 flex items-center justify-center overflow-hidden">
-                  {item.url || item.thumbnail_url ? (
+                  {item.thumbnail_url ? (
                     <img
-                      src={item.url || item.thumbnail_url}
-                      alt={item.name || item.gif_key}
+                      src={resolveMediaUrl(item.thumbnail_url)}
+                      alt={item.name}
                       className="w-full h-full object-cover"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-surface-200 text-slate-500 font-mono text-xs">
-                      {item.name || item.gif_key}
+                      {item.name}
                     </div>
                   )}
 
                   {/* Status Overlay */}
-                  <div className="absolute top-3 left-3">
-                    <Badge variant={expired ? "danger" : "success"} size="sm">
-                      {expired ? "Expired" : "Active Share"}
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                    <Badge variant={isOwner ? "primary" : "info"} size="sm">
+                      {isOwner ? "You shared" : "Shared with you"}
                     </Badge>
+                    {expired && (
+                      <Badge variant="danger" size="sm">
+                        Expired
+                      </Badge>
+                    )}
                   </div>
 
                   <div className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-[11px] font-mono text-slate-300 flex items-center gap-1.5">
@@ -176,9 +191,9 @@ export default function SharedHubPage() {
 
                   <div className="p-2.5 rounded-xl bg-surface-50 border border-white/5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between text-slate-300">
-                      <span className="text-slate-400">Shared with:</span>
+                      <span className="text-slate-400">{isOwner ? "Shared with:" : "Shared by:"}</span>
                       <span className="font-semibold text-white truncate max-w-[160px]">
-                        {item.shared_with}
+                        {isOwner ? item.shared_with : item.owner_id}
                       </span>
                     </div>
 
@@ -208,14 +223,16 @@ export default function SharedHubPage() {
                       {copiedKey === item.id ? "Copied" : "Copy Link"}
                     </Button>
 
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => setRevokeItem(item)}
-                      leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                    >
-                      Revoke
-                    </Button>
+                    {isOwner && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => setRevokeItem(item)}
+                        leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                      >
+                        Revoke
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
