@@ -118,12 +118,11 @@ export function ShareModal({
     onClose();
   };
 
+  // /s?token= rather than /s/{token}: on the deployed server /s/{token} is
+  // the share API (JSON), while /s is the frontend page.
+  const sharePath = createdToken ? `/s?token=${encodeURIComponent(createdToken)}` : "";
   const shareUrl =
-    typeof window !== "undefined" && createdToken
-      ? `${window.location.origin}/s/${createdToken}`
-      : createdToken
-      ? `/s/${createdToken}`
-      : "";
+    typeof window !== "undefined" && sharePath ? `${window.location.origin}${sharePath}` : sharePath;
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
@@ -190,7 +189,7 @@ export function ShareModal({
     }
   };
 
-  // 3. Generate Public Link Token (/s/{token})
+  // 3. Generate Public Link Token (shown at /s?token={token})
   const handleGeneratePublicToken = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedEmail = email.trim() || "recipient@ffgif.local";
@@ -630,7 +629,7 @@ export function ShareModal({
               <div className="p-3 rounded-xl bg-surface-50 border border-white/5 flex items-start gap-2.5 text-xs text-slate-400">
                 <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                 <span>
-                  Creates a secure, expiring token link (<code className="text-cyan-300">/s/&#123;token&#125;</code>) that anyone with the link can view and download.
+                  Creates a secure, expiring token link (<code className="text-cyan-300">/s?token=&#123;token&#125;</code>) that anyone with the link can view and download.
                 </span>
               </div>
 

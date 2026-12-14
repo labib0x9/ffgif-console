@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import {
   User,
   Film,
@@ -22,47 +21,44 @@ import { UserProfile, GifItem } from "@/types";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { formatDate, resolveMediaUrl } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/errors";
 
-export function UserProfileClient({ initialUserId }: { initialUserId?: string }) {
-  const params = useParams();
-  const rawParamUserId =
-    typeof params?.userId === "string"
-      ? params.userId
-      : Array.isArray(params?.userId)
-      ? params.userId[0]
-      : initialUserId;
-
-  const [userId, setUserId] = useState<string>(() => {
-    if (rawParamUserId && rawParamUserId !== "preview") return rawParamUserId;
-    if (typeof window !== "undefined") {
-      const match = window.location.pathname.match(/\/user\/([^/?#]+)/);
-      if (match && match[1] && match[1] !== "preview") {
-        return decodeURIComponent(match[1]);
-      }
-      const searchParams = new URLSearchParams(window.location.search);
-      const qId = searchParams.get("id") || searchParams.get("userId");
-      if (qId) return qId;
-    }
-    return rawParamUserId || "";
-  });
+/** Loads the thumbnail's short-lived URL; a GIF has no lasting public URL. */
+function GifThumbnail({ gif }: { gif: GifItem }) {
+  const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    if (rawParamUserId && rawParamUserId !== "preview") {
-      setUserId(rawParamUserId);
-    } else if (typeof window !== "undefined") {
-      const match = window.location.pathname.match(/\/user\/([^/?#]+)/);
-      if (match && match[1] && match[1] !== "preview") {
-        setUserId(decodeURIComponent(match[1]));
-      } else {
-        const searchParams = new URLSearchParams(window.location.search);
-        const qId = searchParams.get("id") || searchParams.get("userId");
-        if (qId) setUserId(qId);
-      }
+    let isMounted = true;
+    if (gif.thumbnail_key) {
+      api.getGifThumbnailUrl(gif.key)
+        .then((url) => {
+          if (isMounted && url) setSrc(url);
+        })
+        .catch(() => {});
     }
-  }, [rawParamUserId]);
+    return () => {
+      isMounted = false;
+    };
+  }, [gif.key, gif.thumbnail_key]);
 
+  if (!src) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-surface-200 text-slate-500 font-mono text-xs">
+        {gif.name || gif.key}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={gif.name || gif.key}
+      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+    />
+  );
+}
+
+export function UserProfileClient({ userId }: { userId: string }) {
   const { user: currentUser } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
 
@@ -74,7 +70,7 @@ export function UserProfileClient({ initialUserId }: { initialUserId?: string })
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const fetchUserData = useCallback(async () => {
-    if (!userId || userId === "preview") {
+    if (!userId) {
       setIsLoading(false);
       return;
     }
@@ -111,15 +107,17 @@ export function UserProfileClient({ initialUserId }: { initialUserId?: string })
     }
   };
 
-  const handleCopyUrl = async (url: string, key: string, e: React.MouseEvent) => {
+  const handleCopyUrl = async (key: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
+      // Presigned and short-lived.
+      const url = await api.getGifMediaUrl(key);
       await navigator.clipboard.writeText(url);
       setCopiedKey(key);
-      toastSuccess("Link Copied!", "Direct GIF URL copied to clipboard.");
+      toastSuccess("Temporary Link Copied", "This link expires soon.");
       setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
-      toastError("Copy Failed", "Could not copy link.");
+    } catch (err: any) {
+      toastError("Copy Failed", getApiErrorMessage(err, "Could not copy link."));
     }
   };
 
@@ -269,17 +267,7 @@ export function UserProfileClient({ initialUserId }: { initialUserId?: string })
                     className="group relative rounded-2xl bg-surface-100 border border-white/10 overflow-hidden hover:border-indigo-500/40 hover:shadow-xl hover:shadow-indigo-500/10 transition-all duration-200 cursor-pointer flex flex-col justify-between"
                   >
                     <div className="relative aspect-video w-full bg-black/80 flex items-center justify-center overflow-hidden">
-                      {gif.thumbnail_url ? (
-                        <img
-                          src={resolveMediaUrl(gif.thumbnail_url)}
-                          alt={gif.name || gif.key}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-surface-200 text-slate-500 font-mono text-xs">
-                          {gif.name || gif.key}
-                        </div>
-                      )}
+                      <GifThumbnail gif={gif} />
 
                       {/* Hover action overlay */}
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
@@ -294,10 +282,7 @@ export function UserProfileClient({ initialUserId }: { initialUserId?: string })
                         <Button
                           size="sm"
                           variant="glass"
-                          onClick={(e) => {
-                            const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-                            handleCopyUrl(`${base}/gifs/me/${gif.key}`, gif.key, e);
-                          }}
+                          onClick={(e) => handleCopyUrl(gif.key, e)}
                           title="Copy Direct Link"
                         >
                           {copiedKey === gif.key ? (
@@ -332,6 +317,7 @@ export function UserProfileClient({ initialUserId }: { initialUserId?: string })
               onShare={() => {}}
               onDelete={() => {}}
               onToggleVisibility={() => {}}
+              readOnly={!isOwnProfile}
             />
           )}
         </div>

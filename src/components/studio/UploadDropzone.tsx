@@ -77,7 +77,7 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
     setProcessingStatus("Generating secure upload URL...");
 
     try {
-      const presigned = await api.requestUploadSlot(file.name);
+      const presigned = await api.requestUploadSlot(file.name, file.size);
       const uploadKey = presigned.key;
 
       // Step 2: Direct-to-MinIO PUT upload with progress tracking

@@ -63,7 +63,7 @@ Add your backend API base URL:
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
 ```
 
-> **Note**: If `NEXT_PUBLIC_API_BASE_URL` is omitted, the frontend defaults to `http://localhost:8080` during `npm run dev`, and uses same-origin relative requests (`""`) in production static builds served directly by your Go server.
+> **Note**: `NEXT_PUBLIC_API_BASE_URL` is required. The frontend and the API are deployed separately, so requests always go to this URL. It is read at build time.
 
 ---
 
@@ -103,103 +103,15 @@ This compiles all routes into pure HTML/CSS/JS files inside `./dist`:
 
 ---
 
-### 2. Serving `dist/` from Go Backend
+### 2. Deploying `dist/`
 
-You can embed the `dist/` folder directly into your Go binary using `embed.FS` or serve it via `http.FileServer`:
+The frontend is deployed on its own, separately from the Go API (which serves only the API). `dist/` is plain static files: put it on any static host (nginx, S3 + CloudFront, Netlify, Cloudflare Pages, `npx serve dist`, …).
 
-#### Example A: Standard `net/http` with `embed.FS` (Single Binary)
-
-```go
-package main
-
-import (
-	"embed"
-	"io/fs"
-	"log"
-	"net/http"
-	"strings"
-)
-
-//go:embed dist/*
-var distFS embed.FS
-
-func main() {
-	// Strip the "dist" prefix from embedded filesystem
-	subFS, err := fs.Sub(distFS, "dist")
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	fileServer := http.FileServer(http.FS(subFS))
-
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// Don't intercept API routes
-		if strings.HasPrefix(r.URL.Path, "/auth/") ||
-			strings.HasPrefix(r.URL.Path, "/users/") ||
-			strings.HasPrefix(r.URL.Path, "/uploads/") ||
-			strings.HasPrefix(r.URL.Path, "/jobs/") ||
-			strings.HasPrefix(r.URL.Path, "/gifs/") ||
-			strings.HasPrefix(r.URL.Path, "/friends/") {
-			http.DefaultServeMux.ServeHTTP(w, r)
-			return
-		}
-
-		path := strings.TrimPrefix(r.URL.Path, "/")
-		if path == "" {
-			path = "index.html"
-		}
-
-		// Dynamic route fallbacks for static export
-		if strings.HasPrefix(path, "s/") {
-			if _, err := subFS.Open(path + ".html"); err != nil {
-				// Cold load for dynamic token: serve preview.html
-				r.URL.Path = "/s/preview.html"
-				fileServer.ServeHTTP(w, r)
-				return
-			}
-		}
-
-		if strings.HasPrefix(path, "user/") {
-			if _, err := subFS.Open(path + ".html"); err != nil {
-				// Cold load for dynamic user profile: serve preview.html
-				r.URL.Path = "/user/preview.html"
-				fileServer.ServeHTTP(w, r)
-				return
-			}
-		}
-
-		// If path doesn't have an extension, try appending .html (e.g. /studio -> studio.html)
-		if !strings.Contains(path, ".") {
-			if _, err := subFS.Open(path + ".html"); err == nil {
-				r.URL.Path += ".html"
-			}
-		}
-
-		fileServer.ServeHTTP(w, r)
-	})
-
-	log.Println("FFgif server running with embedded frontend on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
-}
-```
-
-#### Example B: Serving from Local `dist/` Directory
-
-```go
-package main
-
-import (
-	"net/http"
-)
-
-func main() {
-	// Serve static frontend assets
-	fs := http.FileServer(http.Dir("./dist"))
-	http.Handle("/", fs)
-
-	http.ListenAndServe(":8080", nil)
-}
-```
+- Every route is a static page, so the host needs no rewrite rules. Pages with a parameter take it from the query string: `/s?token=…` (shared GIF) and `/user?id=…` (profile).
+- Set `NEXT_PUBLIC_API_BASE_URL` to the API's URL **at build time**. It is baked into the bundle and is required, because the API is on another origin.
+- On the backend:
+  - add the frontend's origin to `MINIO_API_CORS_ALLOW_ORIGIN`, for both API calls and direct uploads to MinIO;
+  - set `APP_PUBLIC_URL` to the frontend's origin. Email links open `/verify?token=…`, `/reset-password?token=…` and `/s?token=…` there.
 
 ---
 
@@ -234,12 +146,10 @@ src/
 │   │   ├── library/page.tsx           # GIF Library grid, paginated loading, search, sort, filter tabs
 │   │   ├── shared/page.tsx            # Shared Hub (direction-aware: "You shared" vs "Shared with you")
 │   │   ├── friends/page.tsx           # Friends hub, pending requests, user ID copy & discovery
-│   │   └── settings/page.tsx          # User profile, password update, quota meters, danger zone
+│   │   ├── settings/page.tsx          # User profile, password update, quota meters, danger zone
+│   │   └── user/page.tsx              # Public user profile & GIF showcase (/user?id=…)
 │   ├── s/
-│   │   ├── page.tsx                   # Share token portal & fallback redirect
-│   │   └── [token]/page.tsx           # Dedicated token-based GIF viewer & downloader (/s/{token})
-│   ├── user/
-│   │   └── [userId]/page.tsx          # Public user profile & GIF showcase
+│   │   └── page.tsx                   # Shared GIF viewer (/s?token=…) & token entry portal
 │   ├── layout.tsx                     # Global Root Layout (Providers, Metadata, Viewport)
 │   ├── page.tsx                       # High-converting Landing Page with Hero & Interactive Demo
 │   ├── globals.css                    # Tailwind CSS, custom dark theme, glassmorphism

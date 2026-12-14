@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Sparkles, KeyRound, ArrowRight, ShieldCheck, Film } from "lucide-react";
 import { Input } from "@/components/ui/Input";
+import { SharedGifTokenClient } from "@/components/shared/SharedGifTokenClient";
 import { Button } from "@/components/ui/Button";
 
 function SharedPortalContent() {
@@ -14,25 +15,26 @@ function SharedPortalContent() {
 
   const [tokenInput, setTokenInput] = useState(queryToken);
 
-  useEffect(() => {
-    if (queryToken) {
-      router.push(`/s/${encodeURIComponent(queryToken)}`);
-    }
-  }, [queryToken, router]);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanToken = tokenInput.trim();
     if (!cleanToken) return;
 
-    // If full URL was pasted, extract token
-    const match = cleanToken.match(/\/s\/([a-zA-Z0-9_-]+)/);
-    if (match && match[1]) {
-      router.push(`/s/${encodeURIComponent(match[1])}`);
-    } else {
-      router.push(`/s/${encodeURIComponent(cleanToken)}`);
-    }
+    // A pasted link: take the token from "?token=" or from "/s/{token}".
+    let token = cleanToken;
+    const query = cleanToken.match(/[?&]token=([^&#]+)/);
+    const path = cleanToken.match(/\/s\/([a-zA-Z0-9_-]+)/);
+    if (query && query[1]) token = decodeURIComponent(query[1]);
+    else if (path && path[1]) token = path[1];
+
+    // Stay on /s: on the deployed server /s/{token} is the share API.
+    router.push(`/s?token=${encodeURIComponent(token)}`);
   };
+
+  // Links in emails and from the share dialog open /s?token=...
+  if (queryToken) {
+    return <SharedGifTokenClient key={queryToken} token={queryToken} />;
+  }
 
   return (
     <div className="min-h-screen bg-background text-slate-100 flex flex-col">

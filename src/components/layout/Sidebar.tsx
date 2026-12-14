@@ -111,7 +111,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             const isActive =
               pathname === item.href ||
               (item.href === "/studio" && pathname === "/") ||
-              (item.href === "/friends" && pathname?.startsWith("/user/"));
+              (item.href === "/friends" && pathname === "/user");
             const Icon = item.icon;
 
             return (

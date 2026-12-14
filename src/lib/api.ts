@@ -24,9 +24,16 @@ import type {
   LastUploadMetadata,
 } from "@/types";
 
-export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
+// Must match the backend's MINIO_MAX_UPLOAD_BYTES (default 100MB). The
+// backend enforces it too: the presigned URL only accepts the declared size.
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100MB
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+// The API is deployed separately from this app, so its URL is required
+// (set NEXT_PUBLIC_API_BASE_URL at build time).
+const BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "");
+if (!BASE_URL && typeof window !== "undefined") {
+  console.error("NEXT_PUBLIC_API_BASE_URL is not set: API requests will go to this site's own origin and fail.");
+}
 
 let globalAuthToken: string | null = null;
 
@@ -262,6 +269,8 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify(payload),
       authed: false,
+      // 401 here means wrong credentials, not an expired session.
+      skipUnauthorizedEvent: true,
     });
     if (res.data?.token) {
       this.setToken(res.data.token);
@@ -385,16 +394,20 @@ class ApiClient {
     await this.request<void>("/users/me", {
       method: "DELETE",
       body: JSON.stringify({ password }),
+      // 401 here means a wrong password; keep the session.
+      skipUnauthorizedEvent: true,
     });
   }
 
   // ==========================================
   // Uploads & Conversion Jobs
   // ==========================================
-  async requestUploadSlot(filename: string): Promise<PresignedUploadResponse> {
+  async requestUploadSlot(filename: string, size?: number): Promise<PresignedUploadResponse> {
+    // With a size the backend refuses an oversized file before any bytes
+    // are sent, and the presigned URL accepts exactly that many bytes.
     const res = await this.request<PresignedUploadResponse>("/uploads", {
       method: "POST",
-      body: JSON.stringify({ filename }),
+      body: JSON.stringify(size && size > 0 ? { filename, size } : { filename }),
     });
     return res.data;
   }
@@ -481,8 +494,9 @@ class ApiClient {
   async pollUploadStatus(
     key: string,
     {
-      intervalMs = 1200,
-      maxAttempts = 40,
+      intervalMs = 1500,
+      // ~4 minutes: large videos are transcoded before they are ready.
+      maxAttempts = 160,
       signal,
     }: { intervalMs?: number; maxAttempts?: number; signal?: AbortSignal } = {}
   ): Promise<UploadStatusResponse> {
@@ -591,9 +605,11 @@ class ApiClient {
     return res.data;
   }
 
-  async getUserGifs(userId: string): Promise<GifItem[]> {
-    const res = await this.request<GifItem[]>(`/gifs/user/${encodeURIComponent(userId)}`);
-    return res.data;
+  async getUserGifs(userId: string, page: number = 1, limit: number = 50): Promise<GifItem[]> {
+    const res = await this.request<GifListResponse>(
+      `/gifs/user/${encodeURIComponent(userId)}?page=${page}&limit=${limit}`
+    );
+    return Array.isArray(res.data?.data) ? res.data.data : [];
   }
 
   async getRecentGifs(): Promise<GifItem[]> {
@@ -653,37 +669,16 @@ class ApiClient {
     return res.data.thumbnail;
   }
 
-  async getGifBlob(key: string): Promise<Blob> {
-    const activeToken = this.token || globalAuthToken;
-    const headers: Record<string, string> = {
-      "X-Request-Id": generateRequestId(),
-    };
-    if (activeToken) {
-      headers["Authorization"] = `Bearer ${activeToken}`;
-    }
-    const endpoint = `/gifs/me/${encodeURIComponent(key)}`;
-    const requestUrl = `${BASE_URL}${endpoint}`;
-    const res = await fetch(requestUrl, {
-      method: "GET",
-      headers,
-    });
-    if (!res.ok) {
-      let msg = "Failed to fetch GIF media.";
-      try {
-        const text = await res.text();
-        const json = JSON.parse(text);
-        if (json.message) msg = json.message;
-      } catch {
-        // ignore
-      }
-      throw {
-        status: res.status,
-        code: res.status,
-        message: msg,
-        error: msg,
-      };
-    }
-    return res.blob();
+  /**
+   * Short-lived (10 min) inline URL for showing a GIF in an <img>. The API
+   * needs a Bearer token, which an <img> cannot send, so it hands out a
+   * presigned storage URL instead. Does not count as a download.
+   */
+  async getGifMediaUrl(key: string): Promise<string> {
+    const res = await this.request<{ url: string }>(
+      `/gifs/me/${encodeURIComponent(key)}/media`
+    );
+    return res.data.url;
   }
 
   async saveRecentGif(key: string): Promise<void> {
