@@ -13,6 +13,24 @@ import { useToast } from "@/context/ToastContext";
 
 import { getApiErrorMessage } from "@/lib/errors";
 
+/**
+ * Only same-site paths: "/library" is fine; "https://evil.com", "//evil.com",
+ * "/\\evil.com" and "javascript:..." fall back to the studio.
+ */
+function safeRedirect(target: string | null): string {
+  const fallback = "/studio";
+  if (!target || !target.startsWith("/") || target.startsWith("//") || target.includes("\\")) {
+    return fallback;
+  }
+  try {
+    const url = new URL(target, "http://local.invalid");
+    if (url.origin !== "http://local.invalid") return fallback;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return fallback;
+  }
+}
+
 function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +42,7 @@ function LoginForm() {
   const { success: toastSuccess, error: toastError } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectPath = searchParams.get("redirect") || "/studio";
+  const redirectPath = safeRedirect(searchParams.get("redirect"));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

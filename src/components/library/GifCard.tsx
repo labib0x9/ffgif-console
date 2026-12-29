@@ -59,15 +59,15 @@ export function GifCard({
 
   const handleCopyLink = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-    const urlToCopy = `${base}/gifs/me/${gif.key}`;
     try {
+      // Presigned and short-lived; use Share for a lasting link.
+      const urlToCopy = await api.getGifMediaUrl(gif.key);
       await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
-      toastSuccess("Link Copied!", "Direct GIF URL copied to clipboard.");
+      toastSuccess("Temporary Link Copied", "This link expires soon. Use Share to send a lasting link.");
       setTimeout(() => setIsCopied(false), 2000);
-    } catch {
-      toastError("Copy Failed", "Could not copy link.");
+    } catch (err: any) {
+      toastError("Copy Failed", getApiErrorMessage(err, "Could not copy link."));
     }
   };
 

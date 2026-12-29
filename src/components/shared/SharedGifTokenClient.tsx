@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import {
   Sparkles,
   Download,
@@ -28,44 +27,7 @@ import { useToast } from "@/context/ToastContext";
 import { formatDate, getRemainingTime, isExpired, resolveMediaUrl } from "@/lib/utils";
 import { getApiErrorMessage } from "@/lib/errors";
 
-export function SharedGifTokenClient({ initialToken }: { initialToken?: string }) {
-  const params = useParams();
-  const rawParamToken =
-    typeof params?.token === "string"
-      ? params.token
-      : Array.isArray(params?.token)
-      ? params.token[0]
-      : initialToken;
-
-  const [token, setToken] = useState<string>(() => {
-    if (rawParamToken && rawParamToken !== "preview") return rawParamToken;
-    if (typeof window !== "undefined") {
-      const match = window.location.pathname.match(/\/s\/([^/?#]+)/);
-      if (match && match[1] && match[1] !== "preview") {
-        return decodeURIComponent(match[1]);
-      }
-      const searchParams = new URLSearchParams(window.location.search);
-      const qToken = searchParams.get("token");
-      if (qToken) return qToken;
-    }
-    return rawParamToken || "";
-  });
-
-  useEffect(() => {
-    if (rawParamToken && rawParamToken !== "preview") {
-      setToken(rawParamToken);
-    } else if (typeof window !== "undefined") {
-      const match = window.location.pathname.match(/\/s\/([^/?#]+)/);
-      if (match && match[1] && match[1] !== "preview") {
-        setToken(decodeURIComponent(match[1]));
-      } else {
-        const searchParams = new URLSearchParams(window.location.search);
-        const qToken = searchParams.get("token");
-        if (qToken) setToken(qToken);
-      }
-    }
-  }, [rawParamToken]);
-
+export function SharedGifTokenClient({ token }: { token: string }) {
   const { isAuthenticated } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
 

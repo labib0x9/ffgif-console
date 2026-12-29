@@ -77,8 +77,10 @@ export interface ConversionJobStatus {
 export interface GifItem {
   key: string;
   name?: string;
+  /** Storage key of the GIF; not a URL. Use api.getGifMediaUrl to show it. */
   url: string;
-  thumbnail_url?: string;
+  /** Storage key of the thumbnail; empty when there is none. Use api.getGifThumbnailUrl. */
+  thumbnail_key?: string;
   download?: number;
   file_size_bytes?: number;
   width?: number;
@@ -128,7 +130,9 @@ export interface PublicShareDetails {
 export interface SharedGifRecord {
   id: string;
   name: string;
+  /** Short-lived (10 min) presigned URL of the GIF. */
   url: string;
+  /** Short-lived presigned thumbnail URL; empty when there is none. */
   thumbnail_url: string;
   gif_key: string;
   owner_id: string;
@@ -149,6 +153,9 @@ export interface Friendship {
 }
 
 export interface FriendUser {
+  /** Friendship id: pass it to accept, reject and remove. */
+  id: string;
+  /** The other user's id. */
   user_id: string;
   username: string;
   fullname: string;

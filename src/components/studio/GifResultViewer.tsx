@@ -34,7 +34,7 @@ interface GifResultViewerProps {
 export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerProps) {
   const [currentGif, setCurrentGif] = useState<GifItem>(gif);
   const [previewMode, setPreviewMode] = useState<"gif" | "thumbnail">("gif");
-  const [gifBlobUrl, setGifBlobUrl] = useState<string | null>(null);
+  const [gifMediaUrl, setGifMediaUrl] = useState<string | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [isLoadingMedia, setIsLoadingMedia] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
@@ -47,21 +47,16 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
 
   const { success: toastSuccess, error: toastError } = useToast();
 
-  const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-  const directGifUrl = `${base}/gifs/me/${currentGif.key}`;
-
   useEffect(() => {
     let isMounted = true;
-    let createdUrl: string | null = null;
     setIsLoadingMedia(true);
     setIsImageLoaded(false);
 
-    // 1. Fetch authenticated GIF binary data with Authorization header
-    api.getGifBlob(currentGif.key)
-      .then((blob) => {
+    // 1. Short-lived presigned URL for the GIF (GET /gifs/me/{key}/media)
+    api.getGifMediaUrl(currentGif.key)
+      .then((url) => {
         if (isMounted) {
-          createdUrl = URL.createObjectURL(blob);
-          setGifBlobUrl(createdUrl);
+          setGifMediaUrl(url);
           setIsLoadingMedia(false);
         }
       })
@@ -83,21 +78,20 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
 
     return () => {
       isMounted = false;
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
-      }
     };
   }, [currentGif.key, toastError]);
 
   const handleCopyLink = async () => {
     try {
-      const urlToCopy = previewMode === "thumbnail" && thumbnailUrl ? thumbnailUrl : directGifUrl;
+      // Presigned URLs expire; use Share for a lasting link.
+      const urlToCopy = previewMode === "thumbnail" && thumbnailUrl ? thumbnailUrl : gifMediaUrl;
+      if (!urlToCopy) {
+        toastError("Copy Failed", "The GIF is still loading.");
+        return;
+      }
       await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
-      toastSuccess(
-        "Link Copied!",
-        previewMode === "thumbnail" ? "Direct thumbnail URL copied." : "Direct GIF URL copied."
-      );
+      toastSuccess("Temporary Link Copied", "This link expires soon. Use Share to send a lasting link.");
       setTimeout(() => setIsCopied(false), 2000);
     } catch {
       toastError("Copy Failed", "Could not copy link to clipboard.");
@@ -135,8 +129,13 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
     const ifMatch = currentGif.updated_at || currentGif.etag;
     setIsTogglingVisibility(true);
     try {
-      await api.updateGif(currentGif.key, { is_public: nextIsPublic }, ifMatch);
-      const updated = { ...currentGif, is_public: nextIsPublic };
+      const saved = await api.updateGif(currentGif.key, { is_public: nextIsPublic }, ifMatch);
+      // Keep the new updated_at: it is the ETag for the next change.
+      const updated: GifItem = {
+        ...currentGif,
+        is_public: saved?.is_public ?? nextIsPublic,
+        ...(saved?.updated_at ? { updated_at: saved.updated_at, etag: undefined } : {}),
+      };
       setCurrentGif(updated);
       onUpdateGif?.(updated);
       toastSuccess("Visibility Updated", `GIF is now ${nextIsPublic ? "public" : "private"}.`);
@@ -175,7 +174,7 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
   };
 
   const isPublic = Boolean(currentGif.is_public);
-  const displaySrc = previewMode === "thumbnail" ? thumbnailUrl : gifBlobUrl;
+  const displaySrc = previewMode === "thumbnail" ? thumbnailUrl : gifMediaUrl;
 
   return (
     <div className="rounded-3xl bg-surface-100/90 border border-white/10 p-6 shadow-2xl backdrop-blur-xl space-y-6 animate-in fade-in zoom-in-95 duration-300">

@@ -19,7 +19,9 @@ export default function DashboardLayout({
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push(`/login?redirect=${encodeURIComponent(pathname)}`);
+      // Keep the query too: /user?id=... must survive the round trip.
+      const back = pathname + (typeof window !== "undefined" ? window.location.search : "");
+      router.push(`/login?redirect=${encodeURIComponent(back)}`);
     }
   }, [isLoading, isAuthenticated, router, pathname]);
 

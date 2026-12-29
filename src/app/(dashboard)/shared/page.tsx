@@ -53,10 +53,15 @@ export default function SharedPage() {
   }, [fetchShared]);
 
   const handleCopyLink = async (url: string, key: string) => {
+    if (!url) {
+      toastError("Copy Failed", "No link is available for this GIF.");
+      return;
+    }
     try {
+      // item.url is a presigned URL that expires after about 10 minutes.
       await navigator.clipboard.writeText(url);
       setCopiedKey(key);
-      toastSuccess("Link Copied!", "Shared GIF link copied to clipboard.");
+      toastSuccess("Temporary Link Copied", "This link expires in about 10 minutes.");
       setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       toastError("Copy Failed", "Could not copy link.");

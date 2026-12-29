@@ -95,10 +95,10 @@ export default function FriendsPage() {
     }
   };
 
-  const handleAcceptRequest = async (friendshipIdOrUserId: string) => {
-    setProcessingRequestId(friendshipIdOrUserId);
+  const handleAcceptRequest = async (friendshipId: string) => {
+    setProcessingRequestId(friendshipId);
     try {
-      await api.acceptFriendRequest(friendshipIdOrUserId);
+      await api.acceptFriendRequest(friendshipId);
       toastSuccess("Friend Request Accepted!", "You are now connected.");
       fetchFriendsData();
     } catch (err: any) {
@@ -108,10 +108,10 @@ export default function FriendsPage() {
     }
   };
 
-  const handleRejectRequest = async (friendshipIdOrUserId: string) => {
-    setProcessingRequestId(friendshipIdOrUserId);
+  const handleRejectRequest = async (friendshipId: string) => {
+    setProcessingRequestId(friendshipId);
     try {
-      await api.rejectFriendRequest(friendshipIdOrUserId);
+      await api.rejectFriendRequest(friendshipId);
       toastSuccess("Request Declined", "Friend request was removed.");
       fetchFriendsData();
     } catch (err: any) {
@@ -125,8 +125,8 @@ export default function FriendsPage() {
     if (!friendToRemove) return;
     setIsRemoving(true);
     try {
-      await api.removeFriend(friendToRemove.user_id);
-      setFriends((prev) => prev.filter((f) => f.user_id !== friendToRemove.user_id));
+      await api.removeFriend(friendToRemove.id);
+      setFriends((prev) => prev.filter((f) => f.id !== friendToRemove.id));
       toastSuccess("Friend Removed", `${friendToRemove.fullname || friendToRemove.username} was removed from your friends.`);
       setFriendToRemove(null);
     } catch (err: any) {
@@ -329,7 +329,7 @@ export default function FriendsPage() {
                   </div>
 
                   <div className="flex items-center gap-2 pt-1">
-                    <Link href={`/user/${f.user_id}`} className="flex-1">
+                    <Link href={`/user?id=${encodeURIComponent(f.user_id)}`} className="flex-1">
                       <Button
                         size="sm"
                         variant="secondary"
@@ -418,8 +418,8 @@ export default function FriendsPage() {
                     <Button
                       variant="primary"
                       size="sm"
-                      onClick={() => handleAcceptRequest(req.user_id)}
-                      isLoading={processingRequestId === req.user_id}
+                      onClick={() => handleAcceptRequest(req.id)}
+                      isLoading={processingRequestId === req.id}
                       leftIcon={<Check className="w-3.5 h-3.5" />}
                     >
                       Accept
@@ -427,8 +427,8 @@ export default function FriendsPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => handleRejectRequest(req.user_id)}
-                      isLoading={processingRequestId === req.user_id}
+                      onClick={() => handleRejectRequest(req.id)}
+                      isLoading={processingRequestId === req.id}
                       leftIcon={<X className="w-3.5 h-3.5 text-rose-400" />}
                     >
                       Decline

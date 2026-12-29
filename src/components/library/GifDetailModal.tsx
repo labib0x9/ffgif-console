@@ -29,6 +29,8 @@ interface GifDetailModalProps {
   onShare: (gif: GifItem) => void;
   onDelete: (gif: GifItem) => void;
   onToggleVisibility: (gif: GifItem) => void;
+  /** Viewing someone else's GIF: hide share, visibility and delete. */
+  readOnly?: boolean;
 }
 
 export function GifDetailModal({
@@ -38,10 +40,11 @@ export function GifDetailModal({
   onShare,
   onDelete,
   onToggleVisibility,
+  readOnly = false,
 }: GifDetailModalProps) {
   const [currentGif, setCurrentGif] = useState<GifItem | null>(gif);
   const [previewMode, setPreviewMode] = useState<"gif" | "thumbnail">("gif");
-  const [gifBlobUrl, setGifBlobUrl] = useState<string | null>(null);
+  const [gifMediaUrl, setGifMediaUrl] = useState<string | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -53,23 +56,25 @@ export function GifDetailModal({
     setPreviewMode("gif");
   }, [gif]);
 
+  // Refetch only when the GIF itself changes, not when its fields do.
+  const gifKey = currentGif?.key;
+
   useEffect(() => {
     let isMounted = true;
-    let createdUrl: string | null = null;
 
-    if (!currentGif) return;
+    if (!gifKey) return;
 
     if (previewMode === "gif") {
-      api.getGifBlob(currentGif.key)
-        .then((blob) => {
-          if (isMounted) {
-            createdUrl = URL.createObjectURL(blob);
-            setGifBlobUrl(createdUrl);
+      setGifMediaUrl(null);
+      api.getGifMediaUrl(gifKey)
+        .then((url) => {
+          if (isMounted && url) {
+            setGifMediaUrl(url);
           }
         })
         .catch(() => {});
     } else {
-      api.getGifThumbnailUrl(currentGif.key)
+      api.getGifThumbnailUrl(gifKey)
         .then((url) => {
           if (isMounted && url) {
             setThumbnailUrl(url);
@@ -80,28 +85,28 @@ export function GifDetailModal({
 
     return () => {
       isMounted = false;
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
-      }
     };
-  }, [previewMode, currentGif]);
+  }, [previewMode, gifKey]);
 
   if (!currentGif) return null;
 
   const isPublic = Boolean(currentGif.is_public);
-  const base = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-  const directGifUrl = `${base}/gifs/me/${currentGif.key}`;
-  const displayUrl = previewMode === "thumbnail" ? thumbnailUrl : gifBlobUrl;
-  const hasThumb = Boolean(currentGif.thumbnail_url && currentGif.thumbnail_url.trim().length > 0);
+  const displayUrl = previewMode === "thumbnail" ? thumbnailUrl : gifMediaUrl;
+  const hasThumb = Boolean(currentGif.thumbnail_key && currentGif.thumbnail_key.trim().length > 0);
 
   const handleCopy = async () => {
-    const urlToCopy = previewMode === "thumbnail" && thumbnailUrl ? thumbnailUrl : directGifUrl;
+    // Presigned URLs expire; use Share for a lasting link.
+    const urlToCopy = displayUrl;
+    if (!urlToCopy) {
+      toastError("Copy Failed", "The GIF is still loading.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(urlToCopy);
       setIsCopied(true);
       toastSuccess(
-        "Link Copied!",
-        previewMode === "thumbnail" ? "Thumbnail URL copied." : "Direct GIF URL copied."
+        "Temporary Link Copied",
+        "This link expires soon. Use Share to send a lasting link."
       );
       setTimeout(() => setIsCopied(false), 2000);
     } catch {
@@ -234,6 +239,8 @@ export function GifDetailModal({
               {isCopied ? "Copied" : previewMode === "thumbnail" ? "Copy Thumb" : "Copy URL"}
             </Button>
 
+            {!readOnly && (
+            <>
             <Button
               variant="secondary"
               size="sm"
@@ -251,8 +258,11 @@ export function GifDetailModal({
             >
               {isPublic ? "Make Private" : "Make Public"}
             </Button>
+            </>
+            )}
           </div>
 
+          {!readOnly && (
           <Button
             variant="danger"
             size="sm"
@@ -261,6 +271,7 @@ export function GifDetailModal({
           >
             Delete
           </Button>
+          )}
         </div>
       </div>
     </Modal>

@@ -102,12 +102,15 @@ export default function LibraryPage() {
     const nextIsPublic = !targetGif.is_public;
     const ifMatch = targetGif.updated_at || targetGif.etag;
     try {
-      await api.updateGif(targetGif.key, { is_public: nextIsPublic }, ifMatch);
-      setGifs((prev) =>
-        prev.map((g) => (g.key === targetGif.key ? { ...g, is_public: nextIsPublic } : g))
-      );
+      const saved = await api.updateGif(targetGif.key, { is_public: nextIsPublic }, ifMatch);
+      // Keep the new updated_at: it is the ETag for the next change.
+      const patch: Partial<GifItem> = {
+        is_public: saved?.is_public ?? nextIsPublic,
+        ...(saved?.updated_at ? { updated_at: saved.updated_at, etag: undefined } : {}),
+      };
+      setGifs((prev) => prev.map((g) => (g.key === targetGif.key ? { ...g, ...patch } : g)));
       if (selectedGif && selectedGif.key === targetGif.key) {
-        setSelectedGif((prev) => (prev ? { ...prev, is_public: nextIsPublic } : null));
+        setSelectedGif((prev) => (prev ? { ...prev, ...patch } : null));
       }
       toastSuccess("Visibility Updated", `GIF marked as ${nextIsPublic ? "public" : "private"}.`);
     } catch (err: any) {

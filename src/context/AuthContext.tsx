@@ -104,7 +104,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(userWithId);
         setQuota(quotaData);
       } catch (err: any) {
-        console.error("Error fetching user data after login:", err);
+        // Without a profile the app cannot work; do not stay half signed in.
+        localStorage.removeItem(TOKEN_KEY);
+        setAuthToken(null);
+        setTokenState(null);
+        setUser(null);
+        setQuota(null);
+        throw err;
       }
     },
     []
@@ -131,11 +137,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           };
           setUser(userWithId);
           setQuota(quotaData);
-        } catch {
-          // If token verification fails on boot
-          localStorage.removeItem(TOKEN_KEY);
-          setAuthToken(null);
-          setTokenState(null);
+        } catch (err: any) {
+          // Drop the token only when the server rejects it. A network error,
+          // 429 or 5xx says nothing about the token, so keep the session;
+          // the next request that gets a 401 will sign the user out.
+          const status = err?.status ?? err?.code;
+          if (status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            setAuthToken(null);
+            setTokenState(null);
+          }
         }
       }
       setIsLoading(false);

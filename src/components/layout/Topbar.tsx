@@ -42,7 +42,7 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
     if (pathname === "/friends") {
       return { title: "Friends & Social", subtitle: "Manage connections, review requests, and browse friend showcases" };
     }
-    if (pathname?.startsWith("/user/")) {
+    if (pathname === "/user") {
       return { title: "Creator Profile", subtitle: "View user showcase and public GIF animations" };
     }
     if (pathname === "/settings") {

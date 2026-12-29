@@ -261,8 +261,8 @@ src/
 │   │   ├── studio/page.tsx     # -> http://localhost:3000/studio
 │   │   ├── friends/page.tsx    # -> http://localhost:3000/friends
 │   │   └── settings/page.tsx   # -> http://localhost:3000/settings
-│   ├── s/[token]/page.tsx      # Dynamic Route: http://localhost:3000/s/xyz123
-│   ├── user/[userId]/page.tsx  # Dynamic Route: http://localhost:3000/user/usr_abc
+│   ├── s/page.tsx              # -> http://localhost:3000/s?token=xyz123
+│   ├── (dashboard)/user/page.tsx # -> http://localhost:3000/user?id=usr_abc
 │   ├── layout.tsx              # Root HTML layout (wraps all pages with Providers)
 │   └── globals.css             # Tailwind base styles and CSS variables
 ├── components/                 # Reusable UI widgets
