@@ -233,7 +233,7 @@ class ApiClient {
   // Auth Endpoints
   // ==========================================
   async signup(data: AuthSignupRequest): Promise<string> {
-    const res = await this.request<string>("/auth/signup", {
+    const res = await this.request<string>("/v1/auth/signup", {
       method: "POST",
       body: JSON.stringify(data),
       authed: false,
@@ -242,14 +242,14 @@ class ApiClient {
   }
 
   async verifyEmail(token: string): Promise<void> {
-    await this.request<void>(`/auth/verify?token=${encodeURIComponent(token)}`, {
+    await this.request<void>(`/v1/auth/verify?token=${encodeURIComponent(token)}`, {
       method: "GET",
       authed: false,
     });
   }
 
   async resendVerification(email: string): Promise<void> {
-    await this.request<void>("/auth/verify/resend", {
+    await this.request<void>("/v1/auth/verify/resend", {
       method: "POST",
       body: JSON.stringify({ email }),
       authed: false,
@@ -265,7 +265,7 @@ class ApiClient {
         ? emailOrPayload
         : { email: emailOrPayload, password: pass || "" };
 
-    const res = await this.request<AuthLoginResponse>("/auth/login", {
+    const res = await this.request<AuthLoginResponse>("/v1/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
       authed: false,
@@ -280,7 +280,7 @@ class ApiClient {
 
   async logout(): Promise<void> {
     try {
-      await this.request<void>("/auth/logout", {
+      await this.request<void>("/v1/auth/logout", {
         method: "POST",
         authed: true,
       });
@@ -290,7 +290,7 @@ class ApiClient {
   }
 
   async forgotPassword(email: string): Promise<void> {
-    await this.request<void>("/auth/forgot-password", {
+    await this.request<void>("/v1/auth/forgot-password", {
       method: "POST",
       body: JSON.stringify({ email }),
       authed: false,
@@ -299,7 +299,7 @@ class ApiClient {
 
   async validateResetToken(token: string): Promise<{ token: string }> {
     const res = await this.request<{ token: string }>(
-      `/auth/reset?token=${encodeURIComponent(token)}`,
+      `/v1/auth/reset?token=${encodeURIComponent(token)}`,
       {
         method: "GET",
         authed: false,
@@ -322,7 +322,7 @@ class ApiClient {
             confirm_password: confirmPassword || "",
           };
 
-    await this.request<void>("/auth/reset", {
+    await this.request<void>("/v1/auth/reset", {
       method: "POST",
       body: JSON.stringify({
         token: payload.token,
@@ -337,7 +337,7 @@ class ApiClient {
   // User & Quota Endpoints
   // ==========================================
   async getProfile(): Promise<{ profile: UserProfile; etag: string }> {
-    const res = await this.request<UserProfile>("/users/me/profile");
+    const res = await this.request<UserProfile>("/v1/users/me/profile");
     const etag = res.headers.get("ETag") || res.data?.updated_at || "";
     return { profile: res.data, etag };
   }
@@ -350,7 +350,7 @@ class ApiClient {
     if (etag) {
       headers["If-Match"] = etag.replace(/^"|"$/g, "");
     }
-    const res = await this.request<UserProfile>("/users/me/profile", {
+    const res = await this.request<UserProfile>("/v1/users/me/profile", {
       method: "PATCH",
       headers,
       ifMatch: etag,
@@ -360,12 +360,12 @@ class ApiClient {
   }
 
   async getUserProfile(userId: string): Promise<UserProfile> {
-    const res = await this.request<UserProfile>(`/users/${encodeURIComponent(userId)}/profile`);
+    const res = await this.request<UserProfile>(`/v1/users/${encodeURIComponent(userId)}/profile`);
     return res.data;
   }
 
   async getQuota(): Promise<UserQuota> {
-    const res = await this.request<UserQuota>("/users/me/quota");
+    const res = await this.request<UserQuota>("/v1/users/me/quota");
     return res.data;
   }
 
@@ -383,7 +383,7 @@ class ApiClient {
             confirm_password: confirmPassword || "",
           };
 
-    await this.request<void>("/users/me/change-password", {
+    await this.request<void>("/v1/users/me/change-password", {
       method: "PATCH",
       body: JSON.stringify(payload),
       skipUnauthorizedEvent: true,
@@ -391,7 +391,7 @@ class ApiClient {
   }
 
   async deleteAccount(password: string): Promise<void> {
-    await this.request<void>("/users/me", {
+    await this.request<void>("/v1/users/me", {
       method: "DELETE",
       body: JSON.stringify({ password }),
       // 401 here means a wrong password; keep the session.
@@ -405,7 +405,7 @@ class ApiClient {
   async requestUploadSlot(filename: string, size?: number): Promise<PresignedUploadResponse> {
     // With a size the backend refuses an oversized file before any bytes
     // are sent, and the presigned URL accepts exactly that many bytes.
-    const res = await this.request<PresignedUploadResponse>("/uploads", {
+    const res = await this.request<PresignedUploadResponse>("/v1/uploads", {
       method: "POST",
       body: JSON.stringify(size && size > 0 ? { filename, size } : { filename }),
     });
@@ -459,25 +459,25 @@ class ApiClient {
 
   async getUploadStatus(key: string): Promise<UploadStatusResponse> {
     const res = await this.request<UploadStatusResponse>(
-      `/uploads/${encodeURIComponent(key)}/status`
+      `/v1/uploads/${encodeURIComponent(key)}/status`
     );
     return res.data;
   }
 
   async getVideoStreamUrl(key: string): Promise<string> {
     const res = await this.request<{ url: string; expires_in?: number }>(
-      `/uploads/${encodeURIComponent(key)}/stream`
+      `/v1/uploads/${encodeURIComponent(key)}/stream`
     );
     return res.data.url;
   }
 
   async getLastUpload(): Promise<LastUploadMetadata> {
-    const res = await this.request<LastUploadMetadata>("/uploads/last");
+    const res = await this.request<LastUploadMetadata>("/v1/uploads/last");
     return res.data;
   }
 
   async createConversionJob(params: ConversionJobRequest): Promise<ConversionJobResponse> {
-    const res = await this.request<ConversionJobResponse>("/jobs", {
+    const res = await this.request<ConversionJobResponse>("/v1/jobs", {
       method: "POST",
       body: JSON.stringify(params),
     });
@@ -486,7 +486,7 @@ class ApiClient {
 
   async getJobStatus(jobId: string): Promise<ConversionJobStatus> {
     const res = await this.request<ConversionJobStatus>(
-      `/jobs/${encodeURIComponent(jobId)}/status`
+      `/v1/jobs/${encodeURIComponent(jobId)}/status`
     );
     return res.data;
   }
@@ -600,25 +600,25 @@ class ApiClient {
     limit: number = 20
   ): Promise<GifListResponse> {
     const res = await this.request<GifListResponse>(
-      `/gifs/me?status=${encodeURIComponent(status)}&page=${page}&limit=${limit}`
+      `/v1/gifs/me?status=${encodeURIComponent(status)}&page=${page}&limit=${limit}`
     );
     return res.data;
   }
 
   async getUserGifs(userId: string, page: number = 1, limit: number = 50): Promise<GifItem[]> {
     const res = await this.request<GifListResponse>(
-      `/gifs/user/${encodeURIComponent(userId)}?page=${page}&limit=${limit}`
+      `/v1/gifs/user/${encodeURIComponent(userId)}?page=${page}&limit=${limit}`
     );
     return Array.isArray(res.data?.data) ? res.data.data : [];
   }
 
   async getRecentGifs(): Promise<GifItem[]> {
-    const res = await this.request<GifItem[]>("/gifs/me/recents");
+    const res = await this.request<GifItem[]>("/v1/gifs/me/recents");
     return res.data;
   }
 
   async getGifByKey(key: string): Promise<{ gif: GifItem; etag: string }> {
-    const res = await this.request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`);
+    const res = await this.request<GifItem>(`/v1/gifs/me/${encodeURIComponent(key)}`);
     const etag = res.headers.get("ETag") || res.data?.updated_at || "";
     return { gif: res.data, etag };
   }
@@ -632,7 +632,7 @@ class ApiClient {
     if (etag) {
       headers["If-Match"] = etag.replace(/^"|"$/g, "");
     }
-    const res = await this.request<GifItem>(`/gifs/me/${encodeURIComponent(key)}`, {
+    const res = await this.request<GifItem>(`/v1/gifs/me/${encodeURIComponent(key)}`, {
       method: "PATCH",
       headers,
       ifMatch: etag,
@@ -650,21 +650,21 @@ class ApiClient {
   }
 
   async deleteGif(key: string): Promise<void> {
-    await this.request<void>(`/gifs/me/${encodeURIComponent(key)}`, {
+    await this.request<void>(`/v1/gifs/me/${encodeURIComponent(key)}`, {
       method: "DELETE",
     });
   }
 
   async getGifDownloadUrl(key: string): Promise<string> {
     const res = await this.request<{ url: string }>(
-      `/gifs/me/${encodeURIComponent(key)}/download`
+      `/v1/gifs/me/${encodeURIComponent(key)}/download`
     );
     return res.data.url;
   }
 
   async getGifThumbnailUrl(key: string): Promise<string> {
     const res = await this.request<{ thumbnail: string }>(
-      `/gifs/me/${encodeURIComponent(key)}/thumbnail`
+      `/v1/gifs/me/${encodeURIComponent(key)}/thumbnail`
     );
     return res.data.thumbnail;
   }
@@ -676,13 +676,13 @@ class ApiClient {
    */
   async getGifMediaUrl(key: string): Promise<string> {
     const res = await this.request<{ url: string }>(
-      `/gifs/me/${encodeURIComponent(key)}/media`
+      `/v1/gifs/me/${encodeURIComponent(key)}/media`
     );
     return res.data.url;
   }
 
   async saveRecentGif(key: string): Promise<void> {
-    await this.request<void>(`/gifs/me/recents/${encodeURIComponent(key)}/save`, {
+    await this.request<void>(`/v1/gifs/me/recents/${encodeURIComponent(key)}/save`, {
       method: "POST",
     });
   }
@@ -696,7 +696,7 @@ class ApiClient {
     expireAt: Date | string
   ): Promise<void> {
     const isoDate = typeof expireAt === "string" ? expireAt : expireAt.toISOString();
-    await this.request<void>(`/gifs/me/${encodeURIComponent(gifKey)}/shares`, {
+    await this.request<void>(`/v1/gifs/me/${encodeURIComponent(gifKey)}/shares`, {
       method: "POST",
       body: JSON.stringify({
         shared_with: recipientEmail,
@@ -706,13 +706,13 @@ class ApiClient {
   }
 
   async listSharedGifs(): Promise<SharedGifRecord[]> {
-    const res = await this.request<SharedGifRecord[]>("/gifs/me/shares");
+    const res = await this.request<SharedGifRecord[]>("/v1/gifs/me/shares");
     return res.data;
   }
 
   async revokeShare(gifKey: string, shareWithId: string): Promise<void> {
     await this.request<void>(
-      `/gifs/me/${encodeURIComponent(gifKey)}/shares/${encodeURIComponent(shareWithId)}`,
+      `/v1/gifs/me/${encodeURIComponent(gifKey)}/shares/${encodeURIComponent(shareWithId)}`,
       {
         method: "DELETE",
       }
@@ -720,7 +720,7 @@ class ApiClient {
   }
 
   async createPublicShareToken(data: TokenShareRequest): Promise<TokenShareResponse> {
-    const res = await this.request<TokenShareResponse>("/s", {
+    const res = await this.request<TokenShareResponse>("/v1/s", {
       method: "POST",
       body: JSON.stringify({
         gif_key: data.gif_key,
@@ -732,7 +732,7 @@ class ApiClient {
   }
 
   async getPublicShareByToken(token: string): Promise<PublicShareDetails> {
-    const res = await this.request<PublicShareDetails>(`/s/${encodeURIComponent(token)}`, {
+    const res = await this.request<PublicShareDetails>(`/v1/s/${encodeURIComponent(token)}`, {
       authed: false,
     });
     return res.data;
@@ -740,7 +740,7 @@ class ApiClient {
 
   async getPublicShareDownload(token: string): Promise<string> {
     const res = await this.request<{ url: string }>(
-      `/s/${encodeURIComponent(token)}/download`,
+      `/v1/s/${encodeURIComponent(token)}/download`,
       {
         authed: false,
       }
@@ -752,7 +752,7 @@ class ApiClient {
   // Friendship APIs (Social Features)
   // ==========================================
   async sendFriendRequest(addresseeId: string): Promise<Friendship> {
-    const res = await this.request<Friendship>("/friends/requests", {
+    const res = await this.request<Friendship>("/v1/friends/requests", {
       method: "POST",
       body: JSON.stringify({ addressee_id: addresseeId }),
     });
@@ -760,13 +760,13 @@ class ApiClient {
   }
 
   async listPendingFriendRequests(): Promise<FriendUser[]> {
-    const res = await this.request<FriendUser[]>("/friends/requests");
+    const res = await this.request<FriendUser[]>("/v1/friends/requests");
     return res.data;
   }
 
   async acceptFriendRequest(friendshipId: string): Promise<Friendship> {
     const res = await this.request<Friendship>(
-      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      `/v1/friends/requests/${encodeURIComponent(friendshipId)}`,
       {
         method: "PATCH",
       }
@@ -776,7 +776,7 @@ class ApiClient {
 
   async rejectFriendRequest(friendshipId: string): Promise<void> {
     await this.request<void>(
-      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      `/v1/friends/requests/${encodeURIComponent(friendshipId)}`,
       {
         method: "DELETE",
       }
@@ -784,12 +784,12 @@ class ApiClient {
   }
 
   async listFriends(): Promise<FriendUser[]> {
-    const res = await this.request<FriendUser[]>("/friends");
+    const res = await this.request<FriendUser[]>("/v1/friends");
     return res.data;
   }
 
   async removeFriend(friendshipId: string): Promise<void> {
-    await this.request<void>(`/friends/${encodeURIComponent(friendshipId)}`, {
+    await this.request<void>(`/v1/friends/${encodeURIComponent(friendshipId)}`, {
       method: "DELETE",
     });
   }

@@ -118,7 +118,7 @@ export function ShareModal({
     onClose();
   };
 
-  // /s?token= rather than /s/{token}: on the deployed server /s/{token} is
+  // /s?token= rather than /v1/s/{token}: on the deployed server /v1/s/{token} is
   // the share API (JSON), while /s is the frontend page.
   const sharePath = createdToken ? `/s?token=${encodeURIComponent(createdToken)}` : "";
   const shareUrl =

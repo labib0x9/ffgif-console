@@ -9,7 +9,7 @@ A high-performance, modern Web Application frontend for **FFgif** — an asynchr
 - **Direct-to-Storage Uploads**: Uploads video files (`.mp4`, `.mov`, `.webm`, `.avi`) directly to MinIO S3 object storage via presigned `PUT` URLs with real-time percentage progress indicators.
 - **Precision Video Trimmer**: Interactive dual-handle range timeline synchronized with an HTML5 video player, time display in `00:00.00` format, and loop slice playback preview.
 - **Granular Conversion Controls**: Customizable framerate (1–30 FPS with quality badges), width resolution (100px–1920px with presets like 240p, 480p, 720p, 1080p), and infinite loop toggle.
-- **Asynchronous Polling Engine**: Polls background conversion jobs (`POST /convert` ➔ `GET /convert/{jobId}/status` ➔ `GET /gifs/me/{id}`) with animated state transitions (`Queued` ➔ `Converting` ➔ `Completed`).
+- **Asynchronous Polling Engine**: Polls background conversion jobs (`POST /convert` ➔ `GET /convert/{jobId}/status` ➔ `GET /v1/gifs/me/{id}`) with animated state transitions (`Queued` ➔ `Converting` ➔ `Completed`).
 - **Complete GIF Library**: Filter by `All`, `Public`, `Private`, and `Recent Conversions` with real-time search, sorting, and hover-to-play animation.
 - **Granular User-to-User Sharing**: Share GIFs by email with preset (1h, 24h, 7d, 30d) or custom expiration dates, live countdown timers, and single-click access revocation.
 - **Visual Quota Monitoring**: Live storage capacity meters and active GIF counters.
@@ -183,56 +183,56 @@ src/
 The frontend interacts with the following backend REST routes:
 
 ### Authentication
-- `POST /auth/signup` - Register a new account
-- `GET /auth/verify?token=...` - Verify account email
-- `POST /auth/verify/resend` - Resend verification email (202 Accepted)
-- `POST /auth/login` - Sign in and retrieve JWT Bearer token
-- `POST /auth/forgot-password` - Request password reset email (202 Accepted)
-- `GET /auth/reset?token=...` - Validate reset token
-- `POST /auth/reset` - Set new password
-- `POST /auth/logout` - Invalidate token (Redis blocklist)
+- `POST /v1/auth/signup` - Register a new account
+- `GET /v1/auth/verify?token=...` - Verify account email
+- `POST /v1/auth/verify/resend` - Resend verification email (202 Accepted)
+- `POST /v1/auth/login` - Sign in and retrieve JWT Bearer token
+- `POST /v1/auth/forgot-password` - Request password reset email (202 Accepted)
+- `GET /v1/auth/reset?token=...` - Validate reset token
+- `POST /v1/auth/reset` - Set new password
+- `POST /v1/auth/logout` - Invalidate token (Redis blocklist)
 
 ### User Profile & Quotas
-- `GET /users/me/profile` - Fetch profile metadata with ETag (`id`, `username`, `fullname`, `avatar_url`, `verified`, `created_at`, `updated_at`, `role`)
-- `PATCH /users/me/profile` - Update profile with `If-Match: <updated_at>` (username, fullname, avatar_url)
-- `GET /users/me/quota` - Fetch storage bytes & GIF count limits (`used_bytes`, `total_bytes`, `gif_count`, `gif_limit`)
-- `PATCH /users/me/change-password` - Change account password (`current_password`, `password`, `confirm_password`)
-- `DELETE /users/me` - Delete account
+- `GET /v1/users/me/profile` - Fetch profile metadata with ETag (`id`, `username`, `fullname`, `avatar_url`, `verified`, `created_at`, `updated_at`, `role`)
+- `PATCH /v1/users/me/profile` - Update profile with `If-Match: <updated_at>` (username, fullname, avatar_url)
+- `GET /v1/users/me/quota` - Fetch storage bytes & GIF count limits (`used_bytes`, `total_bytes`, `gif_count`, `gif_limit`)
+- `PATCH /v1/users/me/change-password` - Change account password (`current_password`, `password`, `confirm_password`)
+- `DELETE /v1/users/me` - Delete account
 
 ### Video Ingestion & MinIO Storage
-- `POST /uploads` - Generate presigned `PUT` upload URL (`{ key, upload_url, expires_in }`)
+- `POST /v1/uploads` - Generate presigned `PUT` upload URL (`{ key, upload_url, expires_in }`)
 - `PUT <upload_url>` - Direct binary upload to MinIO object storage
-- `GET /uploads/{key}/status` - Poll video preprocessing status
-- `GET /uploads/{key}/stream` - Get streaming video playback URL (`{ url, expires_in }`)
-- `GET /uploads/last` - Get metadata of last uploaded video
+- `GET /v1/uploads/{key}/status` - Poll video preprocessing status
+- `GET /v1/uploads/{key}/stream` - Get streaming video playback URL (`{ url, expires_in }`)
+- `GET /v1/uploads/last` - Get metadata of last uploaded video
 
 ### GIF Conversion Engine & Jobs
-- `POST /jobs` - Submit conversion parameters (`upload_key`, `start_time`, `end_time`, `fps`, `width`, `loop`) -> 202 Accepted
-- `GET /jobs/{jobId}/status` - Poll conversion status (`queued` | `converting` | `completed` | `failed`)
+- `POST /v1/jobs` - Submit conversion parameters (`upload_key`, `start_time`, `end_time`, `fps`, `width`, `loop`) -> 202 Accepted
+- `GET /v1/jobs/{jobId}/status` - Poll conversion status (`queued` | `converting` | `completed` | `failed`)
 
 ### Library & Sharing
-- `GET /gifs/me?page=1&limit=20` - Fetch user GIFs with pagination support
-- `GET /gifs/me/recents` - Fetch recent conversions
-- `GET /gifs/me/{key}` - Get single GIF metadata with ETag
-- `GET /gifs/me/{key}/thumbnail` - Get presigned thumbnail image URL
-- `GET /gifs/me/{key}/download` - Get presigned direct download URL
-- `PATCH /gifs/me/{key}` - Partial update with `If-Match: <updated_at>` (`name`, `is_public`)
-- `DELETE /gifs/me/{key}` - Delete GIF
-- `POST /gifs/me/recents/{key}/save` - Unconditionally save temporary conversion into permanent library
-- `POST /gifs/me/{key}/shares` - Share GIF with another user (`email`, `expire_at`)
-- `GET /gifs/me/shares` - List active shared GIF records
-- `DELETE /gifs/me/{key}/shares/{userId}` - Revoke share access (owner only)
+- `GET /v1/gifs/me?page=1&limit=20` - Fetch user GIFs with pagination support
+- `GET /v1/gifs/me/recents` - Fetch recent conversions
+- `GET /v1/gifs/me/{key}` - Get single GIF metadata with ETag
+- `GET /v1/gifs/me/{key}/thumbnail` - Get presigned thumbnail image URL
+- `GET /v1/gifs/me/{key}/download` - Get presigned direct download URL
+- `PATCH /v1/gifs/me/{key}` - Partial update with `If-Match: <updated_at>` (`name`, `is_public`)
+- `DELETE /v1/gifs/me/{key}` - Delete GIF
+- `POST /v1/gifs/me/recents/{key}/save` - Unconditionally save temporary conversion into permanent library
+- `POST /v1/gifs/me/{key}/shares` - Share GIF with another user (`email`, `expire_at`)
+- `GET /v1/gifs/me/shares` - List active shared GIF records
+- `DELETE /v1/gifs/me/{key}/shares/{userId}` - Revoke share access (owner only)
 
 ### Token-Based Expiring Link Sharing
-- `POST /s` - Generate token share link (`{ gif_key, email, expire_at }` ➔ `201 Created` with `{ token }`)
-- `GET /s/{token}` - Retrieve shared GIF playback & metadata via public token without authentication (`{ gif_key, name, url, thumbnail_url, expires_at, created_at }`)
+- `POST /v1/s` - Generate token share link (`{ gif_key, email, expire_at }` ➔ `201 Created` with `{ token }`)
+- `GET /v1/s/{token}` - Retrieve shared GIF playback & metadata via public token without authentication (`{ gif_key, name, url, thumbnail_url, expires_at, created_at }`)
 
 ### Social & Friends
-- `GET /friends` - List accepted friends
-- `GET /friends/requests` - List pending incoming and outgoing friend requests
-- `POST /friends/requests` - Send friend request by UUID (`{ addressee_id }`)
-- `PATCH /friends/requests/{id}` - Accept or reject friend request (`{ action: "accept" | "reject" }`)
-- `DELETE /friends/{id}` - Unfriend user
+- `GET /v1/friends` - List accepted friends
+- `GET /v1/friends/requests` - List pending incoming and outgoing friend requests
+- `POST /v1/friends/requests` - Send friend request by UUID (`{ addressee_id }`)
+- `PATCH /v1/friends/requests/{id}` - Accept or reject friend request (`{ action: "accept" | "reject" }`)
+- `DELETE /v1/friends/{id}` - Unfriend user
 
 ---
 

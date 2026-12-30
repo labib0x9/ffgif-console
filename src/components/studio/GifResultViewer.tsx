@@ -52,7 +52,7 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
     setIsLoadingMedia(true);
     setIsImageLoaded(false);
 
-    // 1. Short-lived presigned URL for the GIF (GET /gifs/me/{key}/media)
+    // 1. Short-lived presigned URL for the GIF (GET /v1/gifs/me/{key}/media)
     api.getGifMediaUrl(currentGif.key)
       .then((url) => {
         if (isMounted) {
@@ -67,7 +67,7 @@ export function GifResultViewer({ gif, onReset, onUpdateGif }: GifResultViewerPr
         }
       });
 
-    // 2. Fetch presigned thumbnail URL from MinIO (GET /gifs/me/{key}/thumbnail)
+    // 2. Fetch presigned thumbnail URL from MinIO (GET /v1/gifs/me/{key}/thumbnail)
     api.getGifThumbnailUrl(currentGif.key)
       .then((url) => {
         if (isMounted && url) {

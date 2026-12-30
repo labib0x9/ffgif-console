@@ -77,7 +77,7 @@ export default function StudioPage() {
     abortControllerRef.current = new AbortController();
 
     try {
-      // Step 1: Submit conversion job to POST /jobs (202 Accepted)
+      // Step 1: Submit conversion job to POST /v1/jobs (202 Accepted)
       const job = await api.createConversionJob({
         upload_key: videoData.uploadKey,
         start_time: startTime,
@@ -91,7 +91,7 @@ export default function StudioPage() {
         throw new Error("Invalid job response from server.");
       }
 
-      // Step 2: Poll status at GET /jobs/{jobId}/status
+      // Step 2: Poll status at GET /v1/jobs/{jobId}/status
       const result = await api.pollConversion(job.job_id, {
         signal: abortControllerRef.current.signal,
         onStatus: (status, progress) => {

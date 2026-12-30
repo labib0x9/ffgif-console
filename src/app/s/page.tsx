@@ -20,14 +20,14 @@ function SharedPortalContent() {
     const cleanToken = tokenInput.trim();
     if (!cleanToken) return;
 
-    // A pasted link: take the token from "?token=" or from "/s/{token}".
+    // A pasted link: take the token from "?token=" or from "/v1/s/{token}".
     let token = cleanToken;
     const query = cleanToken.match(/[?&]token=([^&#]+)/);
     const path = cleanToken.match(/\/s\/([a-zA-Z0-9_-]+)/);
     if (query && query[1]) token = decodeURIComponent(query[1]);
     else if (path && path[1]) token = path[1];
 
-    // Stay on /s: on the deployed server /s/{token} is the share API.
+    // Stay on /s: on the deployed server /v1/s/{token} is the share API.
     router.push(`/s?token=${encodeURIComponent(token)}`);
   };
 

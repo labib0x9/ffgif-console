@@ -83,20 +83,20 @@ const handleFetchData = async () => {
 Backticks (`` ` ``) let you embed expressions inside strings using `${expression}`:
 ```ts
 const key = "67ec0006-9c10-45f6";
-const endpoint = `/gifs/me/${key}`; // Result: "/gifs/me/67ec0006-9c10-45f6"
+const endpoint = `/v1/gifs/me/${key}`; // Result: "/v1/gifs/me/67ec0006-9c10-45f6"
 ```
 
 > **⚠️ CRITICAL GOTCHA WITH `undefined`:**
 > In JavaScript, if a variable is `undefined`, `${variable}` gets converted to the literal string `"undefined"`!
 > ```ts
 > let base = process.env.NEXT_PUBLIC_API_BASE_URL; // If not set, this is undefined
-> const badUrl = `${base}/gifs/me/${key}`;
-> // Result: "undefined/gifs/me/67ec0006..."  <-- BROKEN!
+> const badUrl = `${base}/v1/gifs/me/${key}`;
+> // Result: "undefined/v1/gifs/me/67ec0006..."  <-- BROKEN!
 >
 > // The Fix: Provide an empty string fallback with || ""
 > const safeBase = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-> const goodUrl = `${safeBase}/gifs/me/${key}`;
-> // Result: "/gifs/me/67ec0006..."          <-- CORRECT!
+> const goodUrl = `${safeBase}/v1/gifs/me/${key}`;
+> // Result: "/v1/gifs/me/67ec0006..."          <-- CORRECT!
 > ```
 
 ### 1.6 Destructuring & Object Spreading (`...`)
@@ -293,14 +293,14 @@ src/
 **Key Methods:**
 | Method | Endpoint | Description |
 |---|---|---|
-| `api.login(data)` | `POST /auth/login` | Authenticates user & stores JWT |
-| `api.getMyGifs()` | `GET /gifs/me` | Returns paginated list of user GIFs |
-| `api.getGifBlob(key)` | `GET /gifs/me/{key}` | Fetches raw authenticated GIF binary (`Blob`) |
-| `api.getGifThumbnailUrl(key)` | `GET /gifs/me/{key}/thumbnail` | Returns MinIO presigned thumbnail URL |
-| `api.getGifDownloadUrl(key)` | `GET /gifs/me/{key}/download` | Returns MinIO presigned download URL |
-| `api.createConversionJob(params)` | `POST /jobs` | Queues video slice conversion (returns 202 Accepted) |
-| `api.pollConversion(jobId)` | `GET /jobs/{id}/status` | Polls conversion progress until done |
-| `api.updateGif(key, updates, etag)` | `PATCH /gifs/me/{key}` | Updates GIF name or public/private status |
+| `api.login(data)` | `POST /v1/auth/login` | Authenticates user & stores JWT |
+| `api.getMyGifs()` | `GET /v1/gifs/me` | Returns paginated list of user GIFs |
+| `api.getGifBlob(key)` | `GET /v1/gifs/me/{key}` | Fetches raw authenticated GIF binary (`Blob`) |
+| `api.getGifThumbnailUrl(key)` | `GET /v1/gifs/me/{key}/thumbnail` | Returns MinIO presigned thumbnail URL |
+| `api.getGifDownloadUrl(key)` | `GET /v1/gifs/me/{key}/download` | Returns MinIO presigned download URL |
+| `api.createConversionJob(params)` | `POST /v1/jobs` | Queues video slice conversion (returns 202 Accepted) |
+| `api.pollConversion(jobId)` | `GET /v1/jobs/{id}/status` | Polls conversion progress until done |
+| `api.updateGif(key, updates, etag)` | `PATCH /v1/gifs/me/{key}` | Updates GIF name or public/private status |
 
 ### 6.2 `src/components/studio/GifResultViewer.tsx`
 Renders the converted GIF immediately after conversion completes in Studio:
@@ -411,7 +411,7 @@ When something doesn't work as expected, open Developer Tools (**`F12`** or **`C
    - Use `console.log("My variable:", myVar)` in your code to inspect variables at runtime.
 2. **Network Tab**:
    - Filter by `Fetch/XHR`.
-   - Click any request (e.g. `POST /auth/login` or `GET /gifs/me`).
+   - Click any request (e.g. `POST /v1/auth/login` or `GET /v1/gifs/me`).
    - Inspect **Headers** (check if `Authorization: Bearer ...` is sent).
    - Inspect **Payload** (the JSON data your frontend sent).
    - Inspect **Response** (the exact JSON or error returned by the Go backend).
