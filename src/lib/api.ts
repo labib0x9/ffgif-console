@@ -24,9 +24,9 @@ import type {
   LastUploadMetadata,
 } from "@/types";
 
-// Must match the backend's MINIO_MAX_UPLOAD_BYTES (default 100MB). The
-// backend enforces it too: the presigned URL only accepts the declared size.
-export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100MB
+// Must match the backend's MINIO_MAX_UPLOAD_BYTES. The backend enforces it
+// too: the presigned URL only accepts the declared size.
+export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024; // 300MB
 
 // The API is deployed separately from this app, so its URL is required
 // (set NEXT_PUBLIC_API_BASE_URL at build time).

@@ -267,7 +267,7 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
                 <span className="text-indigo-400 hover:underline">browse files</span>
               </h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Direct high-speed presigned upload to MinIO storage. Max 200MB.
+                Direct high-speed presigned upload to MinIO storage. Max 300MB.
               </p>
             </div>
 
