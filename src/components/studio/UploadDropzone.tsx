@@ -223,7 +223,12 @@ export function UploadDropzone({ onVideoReady }: UploadDropzoneProps) {
           type="file"
           accept=".mp4,.mov,.webm,.avi,video/mp4,video/quicktime,video/webm,video/x-msvideo"
           className="hidden"
-          onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) handleFile(file);
+          }}
         />
 
         {/* Ambient Top Glow */}
